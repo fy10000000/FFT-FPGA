@@ -25,6 +25,8 @@
  *         fft_q18_r4 dump N          print |X| for bins 0 .. N/2-1 of the
  *                                    3-bit-range vector, in the CMSIS
  *                                    "rad4_q15[i] , freq , mag" format
+ * 
+ * If you wish to dump FFT to screen: dump 1024 | 4096 | 16384
  */
 #include <math.h>
 #include <stdio.h>

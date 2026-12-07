@@ -87,7 +87,9 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 
 ### `fft_q18_stage(...)`
 One radix-4 pass over the buffer. It is exposed so a testbench can compare the
-hardware against the C model stage by stage.
+hardware against the C model stage by stage. fft_q18_stage uses agu_r4_q18, cq18_scale_pow2,
+twiddle_q18_get, bfly_r4_q18 and bfp_q18_mag_update. Those in turn, use q18 math functions or
+twiddle_q18_rom_table.c. The final answer is recovered via bitrev_q18_permute.
 
 ## Scaling schedule (kept identical to the Bambu-tested design)
 
