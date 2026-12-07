@@ -25,7 +25,11 @@
  *         fft_q18_r4 dump N          print |X| for bins 0 .. N/2-1 of the
  *                                    3-bit-range vector, in the CMSIS
  *                                    "rad4_q15[i] , freq , mag" format
- * 
+ *         fft_q18_r4 corner [file]   run the complex-q18 corner cases
+ *                                    (corner_q18.h) and, if a file is
+ *                                    given, write them as a Verilog vector
+ *                                    file (exit code 0 = all passed)
+ *
  * If you wish to dump FFT to screen: dump 1024 | 4096 | 16384
  */
 #include <math.h>
@@ -36,6 +40,7 @@
 #include "fft_q18.h"
 #include "bfp_q18.h"
 #include "ref_fft_double.h"
+#include "corner_q18.h"
 
 static const double test_pi = 3.14159265358979323846;
 static const double test_fs = 500.0;                  /* sample rate, Hz  */
@@ -270,6 +275,10 @@ int main(int argc, char **argv)
   if (argc >= 3 && strcmp(argv[1], "dump") == 0)
   {
     return dump((uint32_t)strtoul(argv[2], 0, 10));
+  }
+  if (argc >= 2 && strcmp(argv[1], "corner") == 0)
+  {
+    return corner_q18_run(argc >= 3 ? argv[2] : 0) == 0 ? 0 : 1;
   }
 
   printf("18-bit radix-4 FFT test: Fs = %.0f Hz, tones %.0f, %.0f, %.0f, %.0f Hz\n", test_fs,

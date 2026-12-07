@@ -27,10 +27,16 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 ```powershell
 .\bin\Release\fft_q18_r4.exe dump 4096
 ```
+```powershell
+.\bin\Release\fft_q18_r4.exe corner rtl\corner_q18_vectors.txt
+```
 
 - The first run executes all tests. Exit code 0 means every case passed.
 - `dump N` prints `rad4_q18[i] , freq , |X|` for bins 0 to N/2−1, in the same
   layout as the CMSIS `rad4_q15[...]` printout.
+- `corner [file]` runs the complex-q18 corner cases and, if a file is given,
+  writes them as a vector file for Verilog testbenches. Exit code 0 means all
+  passed. See [Corner cases for Verilog testbenches](#corner-cases-for-verilog-testbenches).
 
 ## Files and their Verilog modules
 
@@ -47,7 +53,10 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 | `src/fft_q18_dir.h` | Direction enum | 1-bit `inverse` input |
 | `test/main.c` | Four-tone test and CMSIS-style dump | Testbench stimulus |
 | `test/ref_fft_double.*` | Double-precision reference FFT | — |
+| `test/corner_q18.h/.c`, `test/corner_q18_vectors.c` | Corner-case vectors and the `corner` option | Unit-level testbench vectors |
 | `rtl/twiddle_q18_rom.mem` | ROM contents (18-bit hex) | `$readmemh` file |
+| `rtl/corner_q18_vectors.txt` | The corner vectors as text (written by `corner`) | Read by the testbench with `$fgets`/`$sscanf` |
+| `tools/gen_corner_vectors.py` | Generates `corner_q18_vectors.c`, computing the expected values with an independent Python model | — |
 | `tools/gen_twiddle_rom.py` | Rebuilds the ROM `.c` and `.mem` from the Bambu table, and checks them against a double-precision recomputation | — |
 | `tools/gen_vs_project.py` | Regenerates the `.sln`, `.vcxproj` and `.filters` files | — |
 | `verify/xcheck.c`, `build_xcheck.bat` | Bit-exactness check against the Bambu model. It is outside the VS project because the Bambu sources use macros. | — |
@@ -216,3 +225,67 @@ and none overflowed.
 At 4K and 1K, the Bambu model reads every 4th or 16th entry of the 16K sine
 table, exactly as `ors_fidelity` did. This library gets the same values by
 stepping through the master index with stride 16384/N.
+
+## Corner cases for Verilog testbenches
+
+`fft_q18_r4.exe corner rtl\corner_q18_vectors.txt` runs 67 vectors through the
+library and writes them to a text file. A Verilog testbench can apply the same
+inputs to each RTL module and compare the outputs bit for bit.
+
+**Where the expected values come from.** `tools/gen_corner_vectors.py`
+computes them with its own Python model of rules S1–S5 and M1–M5, using
+unbounded integers. They are not produced by the C library, so the `corner`
+run checks the C library against the spec (67 of 67 pass), and the RTL gets
+checked against the same numbers.
+
+To add a case, edit the generator, run
+`python tools/gen_corner_vectors.py`, rebuild, and rerun `corner`.
+
+### What is covered
+
+| Ops | Count | Cases |
+|---|---|---|
+| `WRAP` | 7 | ±max, one past each end, 18 ones (= −1), 2^18, a 37-bit negative value |
+| `ADD`, `SUB` | 7 | max+max, max+1 and min−1, max+min, 0−min (overflows), min−max, small values crossing zero, the largest level-2 butterfly sum in range |
+| `MUL_NEG_J`, `MUL_POS_J` | 5 | Both rotations; negating −2^17 (overflows); the largest values whose negation fits |
+| `ROUND_SHIFT` | 8 | ±0.5, ±1.5, −0.25/−0.75 (needs `>>>`), −2.5/−3.5, the 19-bit extremes, rounding that itself overflows (131071.5 → 2^17), sh = 0, a 37-bit value shifted by 17 |
+| `MUL` | 10 | 0.99999², data −1 × twiddle −0.99999, (−1)×(−1) = +1 (overflows), a 45° product needing all 37 bits, products of exactly ±0.5 LSB, a tiny negative product, mixed signs (catches an unsigned multiplier), a stage multiply with the ÷4 folded in, the largest in-range input |
+| `SCALE_POW2` | 5 | Input ×2^12, 8·2^14 (overflows) vs −8·2^14 (fits), ±2.5 → 3/−2, block-floating-point down-shift by 4 and up-shift by 13 |
+| `TWIDDLE` | 12 | 0°, 45°, 90°, 180°, 270°, both sides of each quadrant boundary, the last index, index 16384 (= 0), forward vs inverse |
+| `BFLY` | 7 | DC at 7+7j; the largest z1 (forward) and z3 (inverse); last stage at the input limit and one step past it (overflows); 2-bit style values; an inverse stage |
+| `FFT_IMPULSE`, `FFT_DC` | 6 | At 1K, 4K and 16K: an impulse gives every bin = x·2^g exactly; DC gives bin 0 = x·2^14 and every other bin 0 |
+
+The `ovf` column is 1 when the operation deliberately goes past the 18-bit
+range. The RTL must still match those outputs bit for bit, because the wrap
+behaviour is part of the spec.
+
+### Vector file format
+
+- Lines starting with `#` are comments. Each vector is preceded by a comment
+  saying why it matters.
+- Every other line holds 28 signed decimal fields:
+  `id op dir sh tw_stage in0 … in13 out0 … out7 ovf`.
+- The meaning of `in[]` and `out[]` for each op is listed in
+  `test/corner_q18.h`. For example, `MUL` is `in = x.re x.im w.re w.im` and
+  `out = re im`. `BFLY` is `in = x0..x3, w0..w2` and `out = y0..y3`, in
+  memory order.
+- `sh` is the shift for `ROUND_SHIFT`, `MUL` and `BFLY`, and the signed
+  exponent s for `SCALE_POW2`.
+- The `WRAP` and `ROUND_SHIFT` inputs need a signed register of at least
+  37 bits.
+
+A minimal SystemVerilog reader:
+
+```systemverilog
+integer fd, n; string line;
+longint f[28];                      // id op dir sh tw_stage in[14] out[8] ovf
+fd = $fopen("corner_q18_vectors.txt", "r");
+while (!$feof(fd)) begin
+  void'($fgets(line, fd));
+  if (line.len() < 2 || line[0] == "#") continue;
+  n = $sscanf(line, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
+              f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13],
+              f[14], f[15], f[16], f[17], f[18], f[19], f[20], f[21], f[22], f[23], f[24], f[25], f[26], f[27]);
+  // drive the DUT for op f[1] from f[5..18], wait, compare its outputs with f[19..26]
+end
+```

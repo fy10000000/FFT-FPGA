@@ -10,11 +10,11 @@ os.chdir(root)
 
 SRCS = ["src/q18.c", "src/cq18.c", "src/twiddle_q18.c", "src/twiddle_q18_rom_table.c",
         "src/agu_r4_q18.c", "src/bfly_r4_q18.c", "src/bfp_q18.c", "src/bitrev_q18.c",
-        "src/fft_q18.c", "test/ref_fft_double.c", "test/main.c"]
+        "src/fft_q18.c", "test/ref_fft_double.c", "test/corner_q18.c", "test/corner_q18_vectors.c", "test/main.c"]
 HDRS = ["src/q18.h", "src/cq18.h", "src/fft_q18_dir.h", "src/twiddle_q18.h", "src/agu_r4_q18.h",
         "src/bfly_r4_q18.h", "src/bfp_q18.h", "src/bitrev_q18.h", "src/fft_q18.h",
-        "test/ref_fft_double.h"]
-NONE = ["README.md", "rtl/twiddle_q18_rom.mem", "tools/gen_twiddle_rom.py", "tools/gen_vs_project.py"]
+        "test/ref_fft_double.h", "test/corner_q18.h"]
+NONE = ["README.md", "rtl/twiddle_q18_rom.mem", "tools/gen_twiddle_rom.py", "tools/gen_vs_project.py", "tools/gen_corner_vectors.py", "rtl/corner_q18_vectors.txt"]
 BS = chr(92)
 
 

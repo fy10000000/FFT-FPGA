@@ -84,6 +84,8 @@
     <ClCompile Include="src\bitrev_q18.c" />
     <ClCompile Include="src\fft_q18.c" />
     <ClCompile Include="test\ref_fft_double.c" />
+    <ClCompile Include="test\corner_q18.c" />
+    <ClCompile Include="test\corner_q18_vectors.c" />
     <ClCompile Include="test\main.c" />
   </ItemGroup>
   <ItemGroup>
@@ -97,12 +99,15 @@
     <ClInclude Include="src\bitrev_q18.h" />
     <ClInclude Include="src\fft_q18.h" />
     <ClInclude Include="test\ref_fft_double.h" />
+    <ClInclude Include="test\corner_q18.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" />
     <None Include="rtl\twiddle_q18_rom.mem" />
     <None Include="tools\gen_twiddle_rom.py" />
     <None Include="tools\gen_vs_project.py" />
+    <None Include="tools\gen_corner_vectors.py" />
+    <None Include="rtl\corner_q18_vectors.txt" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
