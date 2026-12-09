@@ -2,13 +2,13 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Library">
-      <UniqueIdentifier>{2CEED4FB-098F-4BA2-B3E3-B0CFACB943B4}</UniqueIdentifier>
+      <UniqueIdentifier>{0780E1E3-8190-496B-8357-84869C500F3D}</UniqueIdentifier>
     </Filter>
     <Filter Include="Test">
-      <UniqueIdentifier>{F80340E0-9FE3-4A4C-8CD2-DABCEA7F1786}</UniqueIdentifier>
+      <UniqueIdentifier>{E594CAFF-41BA-4AC8-B3D6-2F967B45AD9E}</UniqueIdentifier>
     </Filter>
     <Filter Include="Docs and tools">
-      <UniqueIdentifier>{798F96B5-9C7B-4B1E-AC05-E94B9F26B6CD}</UniqueIdentifier>
+      <UniqueIdentifier>{469C219A-76A6-4BF3-B72F-361A1AFDE293}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -39,10 +39,19 @@
     <ClCompile Include="src\fft_q18.c">
       <Filter>Library</Filter>
     </ClCompile>
+    <ClCompile Include="src\spectrum_mul_q18.c">
+      <Filter>Library</Filter>
+    </ClCompile>
     <ClCompile Include="test\ref_fft_double.c">
       <Filter>Test</Filter>
     </ClCompile>
     <ClCompile Include="test\corner_q18.c">
+      <Filter>Test</Filter>
+    </ClCompile>
+    <ClCompile Include="test\gps_ca_code.c">
+      <Filter>Test</Filter>
+    </ClCompile>
+    <ClCompile Include="test\gps_corr_test.c">
       <Filter>Test</Filter>
     </ClCompile>
     <ClCompile Include="test\corner_q18_vectors.c">
@@ -80,10 +89,19 @@
     <ClInclude Include="src\fft_q18.h">
       <Filter>Library</Filter>
     </ClInclude>
+    <ClInclude Include="src\spectrum_mul_q18.h">
+      <Filter>Library</Filter>
+    </ClInclude>
     <ClInclude Include="test\ref_fft_double.h">
       <Filter>Test</Filter>
     </ClInclude>
     <ClInclude Include="test\corner_q18.h">
+      <Filter>Test</Filter>
+    </ClInclude>
+    <ClInclude Include="test\gps_ca_code.h">
+      <Filter>Test</Filter>
+    </ClInclude>
+    <ClInclude Include="test\gps_corr_test.h">
       <Filter>Test</Filter>
     </ClInclude>
   </ItemGroup>

@@ -30,8 +30,17 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 ```powershell
 .\bin\Release\fft_q18_r4.exe corner rtl\corner_q18_vectors.txt
 ```
+```powershell
+.\bin\Release\fft_q18_r4.exe gps 1 500 0 pad
+```
 
-- The first run executes all tests. Exit code 0 means every case passed.
+- The first run executes all tests: the six four-tone cases and the GPS
+  correlation test in both modes. Exit code 0 means every case passed. It
+  currently reports 7 of 8, because the zero-padded GPS case gives 501 chips
+  (see [GPS correlation test](#gps-correlation-test)).
+- `gps [prn] [chips] [cn0] [pad|4096]` runs the GPS correlation test. The
+  defaults are PRN 1, a 500-chip delay, no noise and zero padding. `cn0` in
+  dB-Hz adds noise.
 - `dump N` prints `rad4_q18[i] , freq , |X|` for bins 0 to N/2−1, in the same
   layout as the CMSIS `rad4_q15[...]` printout.
 - `corner [file]` runs the complex-q18 corner cases and, if a file is given,
@@ -51,7 +60,10 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 | `src/bitrev_q18.h/.c` | Bit-reversed output order | Address wiring (no pass is needed in hardware) |
 | `src/fft_q18.h/.c` | Plan, schedule, stage engine, forward and inverse transforms | Top-level FSM. Forward and inverse share one stage engine. |
 | `src/fft_q18_dir.h` | Direction enum | 1-bit `inverse` input |
-| `test/main.c` | Four-tone test and CMSIS-style dump | Testbench stimulus |
+| `src/spectrum_mul_q18.h/.c` | `cq18_spectrum_mul`: point-by-point product of two spectra (optionally conjugating b), with one block shift | One complex multiplier, a shift chosen per block, an OR-reduce register |
+| `test/main.c` | Four-tone test, CMSIS-style dump, and the `corner` and `gps` options | Testbench stimulus |
+| `test/gps_ca_code.h/.c` | GPS C/A code generator, adapted from `getCode()` in `gnss_codes.c` | — |
+| `test/gps_corr_test.h/.c` | GPS code-phase test: FFT, spectrum multiply, inverse FFT | — |
 | `test/ref_fft_double.*` | Double-precision reference FFT | — |
 | `test/corner_q18.h/.c`, `test/corner_q18_vectors.c` | Corner-case vectors and the `corner` option | Unit-level testbench vectors |
 | `rtl/twiddle_q18_rom.mem` | ROM contents (18-bit hex) | `$readmemh` file |
@@ -99,6 +111,31 @@ One radix-4 pass over the buffer. It is exposed so a testbench can compare the
 hardware against the C model stage by stage. fft_q18_stage uses agu_r4_q18, cq18_scale_pow2,
 twiddle_q18_get, bfly_r4_q18 and bfp_q18_mag_update. Those in turn, use q18 math functions or
 twiddle_q18_rom_table.c. The final answer is recovered via bitrev_q18_permute.
+
+### `cq18_spectrum_mul(a, b, n, mode, out, &s, &ovf)`
+Multiplies two spectra point by point, for fast convolution or correlation.
+- **Input:** `a[n]` and `b[n]`, any 18-bit values. `mode` is
+  `SPECTRUM_MUL_PLAIN` (a·b, for convolution) or `SPECTRUM_MUL_CONJ_B`
+  (a·conj(b), for correlation).
+- **Output:**
+  - `out[n]` = the product · 2^−s, rounded once. `out` may be the same array
+    as `a` or `b`.
+  - `*s` is the block shift applied: s = max(0, bits(mag_a) + bits(mag_b) + 2 − 17),
+    where `mag` is the OR of every |re| and |im|. This is the same formula
+    `ors_fidelity` used on the recordings.
+  - **Returns** the block magnitude of `out`, ready to pass to
+    `fft_q18_inverse_bfp`.
+- **Why it can't overflow:** every output component is below 2^16 before
+  wrapping, for any inputs.
+- **Recovering the result:** with forward gain g (2 at 4K) and inverse
+  exponent e,
+  - circular convolution (a ⊛ b)[m] = y[m] · 2^(e + s − 2g) / N
+  - correlation Σₗ a[l+m]·conj(b[l]) = y[m] · 2^(e + s − 2g) / N
+- **Element operation:** `cq18_mul_shift(a, b, mode, s, &ovf)`, which is one
+  complex multiplier.
+- **Why not `cq18_mul`:** it always divides by 2^17 because it treats one
+  operand as a Q1.17 twiddle. In the GPS test that loses about 32 dB (20.6 dB
+  vs 52.4 dB SNR).
 
 ## Scaling schedule (kept identical to the Bambu-tested design)
 
@@ -209,6 +246,63 @@ integer versions are used:
 - The ~51 dB at 16K matches the earlier 18-bit measurements, and was enough
   for identical acquisition results on recordings.
 
+## GPS correlation test
+
+`fft_q18_r4.exe gps` correlates a delayed GPS C/A signal with its replica,
+using only the 18-bit library.
+
+- **Steps:** FFT the signal, FFT the replica, `cq18_spectrum_mul` with
+  conj(b), then `fft_q18_inverse_bfp`. The peak lag is the delay; the code
+  phase in chips is lag × 1023 / samples per ms.
+- **Signal:** PRN 1, delayed 500 chips with the same circular rotation as
+  `rotate_fwd()`, zero Doppler, carrier phase 30°, 2-bit I and Q (±1, ±3).
+- **Replica:** the undelayed code, ±1.
+- **Code generator check:** `gps_ca_code()` is `getCode()` without `malloc`
+  or macros. Its first 10 chips for PRN 1–5 match the ICD octal values.
+- **Reference:** a double-precision correlation of the same integer inputs.
+
+Two sampling modes:
+
+| | `pad`: 4 samples/chip, 4092 → 4096 zero padded (as `read_ors()`) | `4096`: Fs = 4.096 MHz, 4096 samples, no padding |
+|---|---|---|
+| Peak lag, 18-bit | 2004 → **501.00 chips** | 2002 → **500.01 chips** |
+| Peak lag, double reference | 2004 → 501.00 chips | 2002 → 500.01 chips |
+| \|corr\| at the expected lag / one chip later | 6449 / 6475 (split peak) | 12859 / 63 |
+| 18-bit vs double SNR | 52.4 dB | 53.4 dB |
+| Same chain with `cq18_mul` (>> 17) | 20.6 dB | 21.6 dB |
+| Overflows | 0 | 0 |
+| Result (expects 500 chips) | **FAIL** | PASS |
+
+**The 18-bit library is not the cause.** The 18-bit and double results agree
+in both modes, at 52–53 dB.
+
+**The zero-padded method is.** The code repeats every 4092 samples, but the
+correlation wraps every 4096. At a delay of m samples:
+- 4092 − m replica samples line up at lag m,
+- the other m − 4 line up at lag m + 4, one chip later.
+
+At 500 chips that is 2092 samples vs 1996, so the peak splits into two halves
+of almost equal height, and the code's partial-correlation sidelobes decide
+which one wins. A sweep with PRN 1 and no noise shows the effect is
+systematic:
+
+| Delay (chips) | 0 | 100 | 400 | 500 | 512 | 800 | 1000 | 1022 |
+|---|---|---|---|---|---|---|---|---|
+| Zero-padded result | 0 | 100 | 400 | **501** | **513** | **801** | **1001** | **1023 (= 0)** |
+| 4.096 MHz result | 0 | 99.9 | 400.1 | 500.0 | 512.0 | 800.0 | 1000.0 | 1022.0 |
+
+With noise:
+- **45 dB-Hz:** the zero-padded mode lands between the two halves, at 500.5
+  chips. The 4.096 MHz mode gives 500.0 chips.
+- **40 dB-Hz:** neither mode finds the peak in a single 1 ms block. A
+  non-coherent sum over several epochs is needed, as `read_ors()` does with 4.
+
+The zero-padded mode also loses up to half the peak height, which is up to
+6 dB, depending on the code phase. Ways to avoid this:
+- sample at (or resample to) 4.096 MHz,
+- use an FFT length equal to the code period,
+- correlate 2 ms of signal against a zero-padded 1 ms replica in a 16K FFT.
+
 ## Verification
 
 `verify\build_xcheck.bat` compiles this library together with
@@ -228,14 +322,14 @@ stepping through the master index with stride 16384/N.
 
 ## Corner cases for Verilog testbenches
 
-`fft_q18_r4.exe corner rtl\corner_q18_vectors.txt` runs 67 vectors through the
+`fft_q18_r4.exe corner rtl\corner_q18_vectors.txt` runs 82 vectors through the
 library and writes them to a text file. A Verilog testbench can apply the same
 inputs to each RTL module and compare the outputs bit for bit.
 
 **Where the expected values come from.** `tools/gen_corner_vectors.py`
 computes them with its own Python model of rules S1–S5 and M1–M5, using
 unbounded integers. They are not produced by the C library, so the `corner`
-run checks the C library against the spec (67 of 67 pass), and the RTL gets
+run checks the C library against the spec (82 of 82 pass), and the RTL gets
 checked against the same numbers.
 
 To add a case, edit the generator, run
@@ -254,6 +348,8 @@ To add a case, edit the generator, run
 | `TWIDDLE` | 12 | 0°, 45°, 90°, 180°, 270°, both sides of each quadrant boundary, the last index, index 16384 (= 0), forward vs inverse |
 | `BFLY` | 7 | DC at 7+7j; the largest z1 (forward) and z3 (inverse); last stage at the input limit and one step past it (overflows); 2-bit style values; an inverse stage |
 | `FFT_IMPULSE`, `FFT_DC` | 6 | At 1K, 4K and 16K: an impulse gives every bin = x·2^g exactly; DC gives bin 0 = x·2^14 and every other bin 0 |
+| `SPEC_SHIFT` | 6 | Block-shift selection: all zero, small spectra (no shift), 16+1, 15+12 and 17+17 bits, and \|−2^17\| = 18 bits (largest shift, 21) |
+| `SPEC_MUL` | 9 | Plain and conjugate products, the −2^17 worst case at shift 21 (both modes), a 37-bit sum, exactly ±0.5 LSB, typical GPS-size spectra with mixed signs, a too-small shift that overflows |
 
 The `ovf` column is 1 when the operation deliberately goes past the 18-bit
 range. The RTL must still match those outputs bit for bit, because the wrap

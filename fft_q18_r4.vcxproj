@@ -83,8 +83,11 @@
     <ClCompile Include="src\bfp_q18.c" />
     <ClCompile Include="src\bitrev_q18.c" />
     <ClCompile Include="src\fft_q18.c" />
+    <ClCompile Include="src\spectrum_mul_q18.c" />
     <ClCompile Include="test\ref_fft_double.c" />
     <ClCompile Include="test\corner_q18.c" />
+    <ClCompile Include="test\gps_ca_code.c" />
+    <ClCompile Include="test\gps_corr_test.c" />
     <ClCompile Include="test\corner_q18_vectors.c" />
     <ClCompile Include="test\main.c" />
   </ItemGroup>
@@ -98,8 +101,11 @@
     <ClInclude Include="src\bfp_q18.h" />
     <ClInclude Include="src\bitrev_q18.h" />
     <ClInclude Include="src\fft_q18.h" />
+    <ClInclude Include="src\spectrum_mul_q18.h" />
     <ClInclude Include="test\ref_fft_double.h" />
     <ClInclude Include="test\corner_q18.h" />
+    <ClInclude Include="test\gps_ca_code.h" />
+    <ClInclude Include="test\gps_corr_test.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="README.md" />

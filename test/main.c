@@ -29,7 +29,17 @@
  *                                    (corner_q18.h) and, if a file is
  *                                    given, write them as a Verilog vector
  *                                    file (exit code 0 = all passed)
+ *         fft_q18_r4 gps [prn] [chips] [cn0] [pad|4096]
+ *                                    GPS C/A correlation through
+ *                                    FFT -> cq18_spectrum_mul -> IFFT
+ *                                    (gps_corr_test.h); defaults PRN 1,
+ *                                    signal delayed 500 chips, no noise,
+ *                                    "pad" = 4 samples/chip zero padded
+ *                                    4092 -> 4096; "4096" = 4.096 MHz;
+ *                                    cn0 in dB-Hz adds noise (0 = none)
  *
+ * The default run also includes the GPS test (PRN 1, 500 chips) in both
+ * modes.
  * If you wish to dump FFT to screen: dump 1024 | 4096 | 16384
  */
 #include <math.h>
@@ -41,6 +51,7 @@
 #include "bfp_q18.h"
 #include "ref_fft_double.h"
 #include "corner_q18.h"
+#include "gps_corr_test.h"
 
 static const double test_pi = 3.14159265358979323846;
 static const double test_fs = 500.0;                  /* sample rate, Hz  */
@@ -256,7 +267,7 @@ static int dump(uint32_t n)
     return 1;
   }
   make_input(n, VEC_RANGE3);
-  (void)fft_q18_forward(&plan, buf, &ovf);
+  fft_q18_forward(&plan, buf, &ovf);
   printf("************ FFT q18 Radix4 (X_out = 2^%d * DFT) ************************ \n",
          (int)fft_q18_forward_gain_log2(&plan));
   for (i = 0u; i < n / 2u; i++)
@@ -280,6 +291,15 @@ int main(int argc, char **argv)
   {
     return corner_q18_run(argc >= 3 ? argv[2] : 0) == 0 ? 0 : 1;
   }
+  if (argc >= 2 && strcmp(argv[1], "gps") == 0)
+  {
+    uint32_t prn = (argc >= 3) ? (uint32_t)strtoul(argv[2], 0, 10) : 1u;
+    uint32_t chips = (argc >= 4) ? (uint32_t)strtoul(argv[3], 0, 10) : 500u;
+    double cn0 = (argc >= 5) ? strtod(argv[4], 0) : 0.0;
+    gps_corr_mode_t mode = (argc >= 6 && strcmp(argv[5], "4096") == 0) ? GPS_CORR_FS_4096
+                                                                       : GPS_CORR_ZERO_PAD;
+    return gps_corr_test_run(prn, chips, cn0, mode) ? 0 : 1;
+  }
 
   printf("18-bit radix-4 FFT test: Fs = %.0f Hz, tones %.0f, %.0f, %.0f, %.0f Hz\n", test_fs,
          test_tone_hz[0], test_tone_hz[1], test_tone_hz[2], test_tone_hz[3]);
@@ -291,6 +311,9 @@ int main(int argc, char **argv)
       total++;
     }
   }
+  passed += gps_corr_test_run(1u, 500u, 0.0, GPS_CORR_ZERO_PAD);
+  passed += gps_corr_test_run(1u, 500u, 0.0, GPS_CORR_FS_4096);
+  total += 2;
   printf("\n%d of %d cases passed\n", passed, total);
   return passed == total ? 0 : 1;
 }
