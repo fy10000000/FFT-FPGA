@@ -25,13 +25,13 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 .\bin\Release\fft_q18_r4.exe
 ```
 ```powershell
-.\bin\Release\fft_q18_r4.exe dump 4096
+.\bin\Release\fft_q18_r4.exe dump 4096 (must be 1024 , 4096 or 16384)
 ```
 ```powershell
-.\bin\Release\fft_q18_r4.exe corner rtl\corner_q18_vectors.txt
+.\bin\Release\fft_q18_r4.exe corner rtl\corner_q18_vectors.txt (2nd path is optional to over-ride)
 ```
 ```powershell
-.\bin\Release\fft_q18_r4.exe gps
+.\bin\Release\fft_q18_r4.exe gps prn chips cno pad   (pad is optional for 4092 samples + 0000; otherwise fully populated 4096)
 ```
 
 - The first run executes all tests: the six four-tone cases and the GPS
