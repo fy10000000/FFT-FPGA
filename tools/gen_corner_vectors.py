@@ -234,6 +234,31 @@ v_spec_mul((-1, 0), (1, 0), False, 1, "product exactly -0.5 LSB rounds up to 0")
 v_spec_mul((5000, -3000), (-120, 700), True, 8, "typical GPS spectra (13 + 10 bits, s = 8), mixed signs")
 v_spec_mul((MX, 0), (MX, 0), False, 0, "a shift that is too small (0 instead of 19) overflows and wraps")
 
+# ---------------------------------------------------------------- layouts
+# Per op: (controls used, input groups, output groups). A group is
+# (name, 2) for a complex value (re, im) or (name, 1) for a scalar. Must match
+# the layouts[] table in test/corner_q18.c.
+C2 = 2
+LAYOUT = {
+    "CORNER_OP_WRAP":        ([], [("v", 1)], [("y", 1)]),
+    "CORNER_OP_ADD":         ([], [("a", C2), ("b", C2)], [("y", C2)]),
+    "CORNER_OP_SUB":         ([], [("a", C2), ("b", C2)], [("y", C2)]),
+    "CORNER_OP_MUL_NEG_J":   ([], [("a", C2)], [("y", C2)]),
+    "CORNER_OP_MUL_POS_J":   ([], [("a", C2)], [("y", C2)]),
+    "CORNER_OP_ROUND_SHIFT": (["sh"], [("v.re", 1), ("v.im", 1)], [("y", C2)]),
+    "CORNER_OP_MUL":         (["sh"], [("x", C2), ("w", C2)], [("y", C2)]),
+    "CORNER_OP_SCALE_POW2":  (["s"], [("a", C2)], [("y", C2)]),
+    "CORNER_OP_TWIDDLE":     (["inverse"], [("m", 1)], [("w", C2)]),
+    "CORNER_OP_BFLY":        (["inverse", "sh", "tw_stage"],
+                              [("x0", C2), ("x1", C2), ("x2", C2), ("x3", C2),
+                               ("wk", C2), ("w2k", C2), ("w3k", C2)],
+                              [("y0", C2), ("y1", C2), ("y2", C2), ("y3", C2)]),
+    "CORNER_OP_FFT_IMPULSE": ([], [("N", 1), ("v", C2)], [("X0", C2), ("Xk", C2)]),
+    "CORNER_OP_FFT_DC":      ([], [("N", 1), ("v", C2)], [("X0", C2), ("Xk", C2)]),
+    "CORNER_OP_SPEC_SHIFT":  ([], [("mag_a", 1), ("mag_b", 1)], [("s", 1)]),
+    "CORNER_OP_SPEC_MUL":    (["conj", "sh"], [("a", C2), ("b", C2)], [("y", C2)]),
+}
+
 # ---------------------------------------------------------------- write C
 out = os.path.join(root, "test", "corner_q18_vectors.c")
 with open(out, "w", newline="\r\n") as f:
@@ -241,9 +266,37 @@ with open(out, "w", newline="\r\n") as f:
             " *\n * Expected results come from an independent Python model of the q18 / cq18\n"
             " * rules (unbounded integers), not from the C library. Field meanings: see\n"
             " * corner_q18.h.\n */\n#include \"corner_q18.h\"\n\n")
+    f.write("/*\n * Each entry is preceded by a one-line decoding of its fields, e.g.\n"
+            " *   73 SPEC_MUL conj=0 sh=0 : a=(3,1) b=(1,-1) -> y=(4,-2) ovf=0\n"
+            " * Complex values are (re,im). Unused in[] / out[] slots are left out\n"
+            " * (they are zero).\n */\n")
     f.write("const corner_q18_vector_t corner_q18_vectors[] = {\n")
-    for op, d, sh, tws, ins, outs, ovf, why in V:
-        f.write("  { %s, %d, %d, %d,\n    { %s },\n    { %s }, %d,\n    \"%s\" },\n" % (
-            op, d, sh, tws, ", ".join(str(x) for x in ins), ", ".join(str(x) for x in outs), ovf, why))
+
+    def trimmed(vals):
+        vals = list(vals)
+        while len(vals) > 1 and vals[-1] == 0:
+            vals.pop()
+        return ", ".join(str(x) for x in vals)
+
+    def decode(groups, vals):
+        vals = list(vals) + [0] * 16
+        parts, k = [], 0
+        for name, width in groups:
+            if width == 2:
+                parts.append("%s=(%d,%d)" % (name, vals[k], vals[k + 1]))
+            else:
+                parts.append("%s=%d" % (name, vals[k]))
+            k += width
+        return " ".join(parts)
+
+    for idx, (op, d, sh, tws, ins, outs, ovf, why) in enumerate(V):
+        ctrls, in_groups, out_groups = LAYOUT[op]
+        cvals = {"inverse": d, "conj": d, "sh": sh, "s": sh, "tw_stage": tws}
+        ctrl_txt = "".join(" %s=%d" % (c, cvals[c]) for c in ctrls)
+        f.write("  /* %2d %s%s : %s -> %s ovf=%d */\n" % (
+            idx, op[len("CORNER_OP_"):], ctrl_txt, decode(in_groups, ins), decode(out_groups, outs), ovf))
+        f.write("  { .op = %s, .dir = %d, .sh = %d, .tw_stage = %d,\n"
+                "    .in = { %s },\n    .out = { %s }, .ovf = %d,\n    .why = \"%s\" },\n" % (
+                    op, d, sh, tws, trimmed(ins), trimmed(outs), ovf, why))
     f.write("};\n\nconst uint32_t corner_q18_vector_count = %du;\n" % len(V))
 print("wrote", len(V), "vectors to", out)

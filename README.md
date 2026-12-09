@@ -363,31 +363,53 @@ behaviour is part of the spec.
 
 ### Vector file format
 
-- Lines starting with `#` are comments. Each vector is preceded by a comment
-  saying why it matters.
-- Every other line holds 28 signed decimal fields:
-  `id op dir sh tw_stage in0 … in13 out0 … out7 ovf`.
-- The meaning of `in[]` and `out[]` for each op is listed in
-  `test/corner_q18.h`. For example, `MUL` is `in = x.re x.im w.re w.im` and
-  `out = re im`. `BFLY` is `in = x0..x3, w0..w2` and `out = y0..y3`, in
-  memory order.
-- `sh` is the shift for `ROUND_SHIFT`, `MUL` and `BFLY`, and the signed
-  exponent s for `SCALE_POW2`.
+The file has one section per operation. Each section starts with a line
+giving the formula and a header line naming every column, and each data line
+holds only the fields that operation uses:
+
+```text
+# ==== SPEC_MUL (op 13): y = round(a * b / 2^sh), or a * conj(b) when conj = 1
+# id op       conj sh |    a.re    a.im |    b.re    b.im |   y.re   y.im | ovf
+  73 SPEC_MUL    0  0 |       3       1 |       1      -1 |      4     -2 |   0   # a * b, no shift: (3+j)(1-j) = 4-2j
+  74 SPEC_MUL    1  0 |       3       1 |       1      -1 |      2      4 |   0   # a * conj(b), no shift: (3+j)(1+j) = 2+4j
+```
+
+- Each data line reads: `id op [controls] | inputs | outputs | ovf   # why`.
+  Inputs are what to drive into the RTL; outputs are the expected values,
+  compared bit for bit.
+- Complex values are written re then im. All numbers are signed decimal.
+- The control columns are named for the operation:
+  - `inverse` (TWIDDLE, BFLY) or `conj` (SPEC_MUL),
+  - `sh` (ROUND_SHIFT, MUL, BFLY, SPEC_MUL) or `s` (SCALE_POW2, a signed
+    exponent),
+  - `tw_stage` (BFLY).
+- Lines starting with `#` are comments, and so is text after `#` on a data
+  line.
+- `id` is the vector's index in `corner_q18_vectors[]`, so ids within a
+  section are not always consecutive.
 - The `WRAP` and `ROUND_SHIFT` inputs need a signed register of at least
   37 bits.
 
-A minimal SystemVerilog reader:
+The console output of `corner` uses the same layout, with a `result` column
+added. In `test/corner_q18_vectors.c` every entry uses named fields and has a
+decoded comment above it, for example
+`/* 73 SPEC_MUL conj=0 sh=0 : a=(3,1) b=(1,-1) -> y=(4,-2) ovf=0 */`.
+
+A minimal SystemVerilog reader for one operation (the `|` in the format
+matches the separators):
 
 ```systemverilog
-integer fd, n; string line;
-longint f[28];                      // id op dir sh tw_stage in[14] out[8] ovf
+integer fd, id, conj, sh, ovf; string line, op;
+longint a_re, a_im, b_re, b_im, y_re, y_im;
 fd = $fopen("corner_q18_vectors.txt", "r");
 while (!$feof(fd)) begin
   void'($fgets(line, fd));
   if (line.len() < 2 || line[0] == "#") continue;
-  n = $sscanf(line, "%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d",
-              f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11], f[12], f[13],
-              f[14], f[15], f[16], f[17], f[18], f[19], f[20], f[21], f[22], f[23], f[24], f[25], f[26], f[27]);
-  // drive the DUT for op f[1] from f[5..18], wait, compare its outputs with f[19..26]
+  void'($sscanf(line, "%d %s", id, op));
+  if (op == "SPEC_MUL") begin
+    void'($sscanf(line, "%d %s %d %d | %d %d | %d %d | %d %d | %d",
+                  id, op, conj, sh, a_re, a_im, b_re, b_im, y_re, y_im, ovf));
+    // drive a, b, conj, sh into the DUT, wait, compare its y with y_re, y_im
+  end
 end
 ```

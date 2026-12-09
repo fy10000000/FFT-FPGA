@@ -36,11 +36,23 @@
  *   SPEC_MUL    13   a.re a.im b.re b.im; dir = 1 for   cq18_mul_shift(a, b, mode, sh)
  *                    a * conj(b), 0 for a * b
  *
+ * C TABLE (corner_q18_vectors.c, generated)
+ *   Designated initializers (.op, .dir, .sh, .tw_stage, .in, .out, .ovf,
+ *   .why), each preceded by a decoded comment such as
+ *     73 SPEC_MUL conj=0 sh=0 : a=(3,1) b=(1,-1) -> y=(4,-2) ovf=0
+ *
  * VERILOG VECTOR FILE (written by "fft_q18_r4 corner <file>")
- *   Lines starting with '#' are comments. Each other line holds 28 decimal
- *   fields:  id op dir sh tw_stage in0 .. in13 out0 .. out7 ovf
- *   Read with $fgets + $sscanf; compare out[] bit for bit. Inputs of WRAP and
- *   ROUND_SHIFT need a signed register of at least 37 bits.
+ *   One section per op. Each section starts with
+ *     # ==== NAME (op N): formula
+ *     # id op [controls] | <input names> | <output names> | ovf
+ *   and each data line has only the fields that op uses, in that order, with
+ *   '|' between controls, inputs, outputs and ovf, e.g.
+ *     73 SPEC_MUL    0  0 |   3   1 |   1  -1 |   4  -2 |   0   # why
+ *   (id op conj sh | a.re a.im | b.re b.im | y.re y.im | ovf). The control
+ *   columns are named for the op: "inverse" or "conj" (dir), "sh" or "s"
+ *   (sh), "tw_stage". Text after '#' is a comment. Read with $fgets, then
+ *   $sscanf "%d %s" to get the op, then the op's own format. Inputs of WRAP
+ *   and ROUND_SHIFT need a signed register of at least 37 bits.
  */
 #pragma once
 
