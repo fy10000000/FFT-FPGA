@@ -1,0 +1,168 @@
+# fft_q18_r4 complex q18 corner-case vectors (see test/corner_q18.h)
+# fields: id op dir sh tw_stage in0..in13 out0..out7 ovf  (signed decimal)
+# op: 0 WRAP 1 ADD 2 SUB 3 MUL_NEG_J 4 MUL_POS_J 5 ROUND_SHIFT 6 MUL 7 SCALE_POW2
+#     8 TWIDDLE 9 BFLY 10 FFT_IMPULSE 11 FFT_DC 12 SPEC_SHIFT 13 SPEC_MUL
+# largest q18 value passes unchanged
+0 0 0 0 0 131071 0 0 0 0 0 0 0 0 0 0 0 0 0 131071 0 0 0 0 0 0 0 0
+# smallest q18 value passes unchanged
+1 0 0 0 0 -131072 0 0 0 0 0 0 0 0 0 0 0 0 0 -131072 0 0 0 0 0 0 0 0
+# +2^17 is one past the top: wraps to -2^17
+2 0 0 0 0 131072 0 0 0 0 0 0 0 0 0 0 0 0 0 -131072 0 0 0 0 0 0 0 1
+# -2^17-1 is one past the bottom: wraps to +2^17-1
+3 0 0 0 0 -131073 0 0 0 0 0 0 0 0 0 0 0 0 0 131071 0 0 0 0 0 0 0 1
+# 18 ones as an unsigned number is -1 when read signed
+4 0 0 0 0 262143 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 0 0 0 0 0 0 1
+# 2^18 keeps only zeros in bits 17..0
+5 0 0 0 0 262144 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1
+# 37-bit negative value: only bits 17..0 survive (bit 17 = sign)
+6 0 0 0 0 -34359738363 0 0 0 0 0 0 0 0 0 0 0 0 0 5 0 0 0 0 0 0 0 1
+# max+max and min+min: 19-bit sums 262142 / -262144 wrap to -2 / 0
+7 1 0 0 0 131071 -131072 131071 -131072 0 0 0 0 0 0 0 0 0 0 -2 0 0 0 0 0 0 0 1
+# max+1 wraps to min, min-1 wraps to max
+8 1 0 0 0 131071 -131072 1 -1 0 0 0 0 0 0 0 0 0 0 -131072 131071 0 0 0 0 0 0 1
+# max+min = -1 on both parts, no overflow
+9 1 0 0 0 131071 -131072 -131072 131071 0 0 0 0 0 0 0 0 0 0 -1 -1 0 0 0 0 0 0 0
+# 0 - min = +2^17 does not fit: wraps back to min
+10 2 0 0 0 0 0 -131072 -131072 0 0 0 0 0 0 0 0 0 0 -131072 -131072 0 0 0 0 0 0 1
+# min-max = -262143 wraps to +1; max-min = 262143 wraps to -1
+11 2 0 0 0 -131072 131071 131071 -131072 0 0 0 0 0 0 0 0 0 0 1 -1 0 0 0 0 0 0 1
+# small values crossing zero: -2, +2 (sign extension of -1 = all ones)
+12 2 0 0 0 -1 1 1 -1 0 0 0 0 0 0 0 0 0 0 -2 2 0 0 0 0 0 0 0
+# largest level-2 butterfly sum in range: 131068 / -131068
+13 1 0 0 0 65534 -65534 65534 -65534 0 0 0 0 0 0 0 0 0 0 131068 -131068 0 0 0 0 0 0 0
+# -j(5-7j) = -7-5j: swap, then negate the new imaginary part
+14 3 0 0 0 5 -7 0 0 0 0 0 0 0 0 0 0 0 0 -7 -5 0 0 0 0 0 0 0
+# +j(5-7j) = 7+5j: swap, then negate the new real part
+15 4 0 0 0 5 -7 0 0 0 0 0 0 0 0 0 0 0 0 7 5 0 0 0 0 0 0 0
+# -j on re = -2^17: the negation overflows (wraps to -2^17)
+16 3 0 0 0 -131072 3 0 0 0 0 0 0 0 0 0 0 0 0 3 -131072 0 0 0 0 0 0 1
+# +j on im = -2^17: the negation overflows (wraps to -2^17)
+17 4 0 0 0 3 -131072 0 0 0 0 0 0 0 0 0 0 0 0 -131072 3 0 0 0 0 0 0 1
+# largest values whose negation fits: no overflow
+18 3 0 0 0 131071 -131071 0 0 0 0 0 0 0 0 0 0 0 0 -131071 -131071 0 0 0 0 0 0 0
+# +0.5 rounds up to 1, -0.5 rounds up to 0 (round half toward +inf)
+19 5 0 2 0 2 -2 0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0
+# +1.5 -> 2, -1.5 -> -1
+20 5 0 2 0 6 -6 0 0 0 0 0 0 0 0 0 0 0 0 2 -1 0 0 0 0 0 0 0
+# -0.25 -> 0, -0.75 -> -1: needs an ARITHMETIC shift (>>> on signed)
+21 5 0 2 0 -1 -3 0 0 0 0 0 0 0 0 0 0 0 0 0 -1 0 0 0 0 0 0 0
+# -2.5 -> -2, -3.5 -> -3
+22 5 0 1 0 -5 -7 0 0 0 0 0 0 0 0 0 0 0 0 -2 -3 0 0 0 0 0 0 0
+# 19-bit extremes that just fit after >>1: 131071, -131072
+23 5 0 1 0 262141 -262144 0 0 0 0 0 0 0 0 0 0 0 0 131071 -131072 0 0 0 0 0 0 0
+# 131071.5 rounds to 131072: rounding itself overflows and wraps
+24 5 0 1 0 262143 -262143 0 0 0 0 0 0 0 0 0 0 0 0 -131072 -131071 0 0 0 0 0 0 1
+# sh = 0 is a plain wrap (no rounding constant)
+25 5 0 0 0 131072 -131073 0 0 0 0 0 0 0 0 0 0 0 0 -131072 131071 0 0 0 0 0 0 1
+# 37-bit product range: (+2^34) >> 17 = 2^17 wraps; rounding constant added at full width
+26 5 0 17 0 17179869184 -17179869185 0 0 0 0 0 0 0 0 0 0 0 0 -131072 -131072 0 0 0 0 0 0 1
+# 0.99999 * 0.99999: (131071^2 + 2^16) >> 17
+27 6 0 0 0 131071 0 131071 0 0 0 0 0 0 0 0 0 0 0 131070 0 0 0 0 0 0 0 0
+# data -1 times twiddle -0.99999: +131071, fits
+28 6 0 0 0 -131072 -131072 -131071 0 0 0 0 0 0 0 0 0 0 0 131071 131071 0 0 0 0 0 0 0
+# (-1) * (-1) = +1.0 = 2^17 does not fit: the one product that overflows by itself
+29 6 0 0 0 -131072 0 -131072 0 0 0 0 0 0 0 0 0 0 0 -131072 0 0 0 0 0 0 0 1
+# |x| = 1.41 at 45 deg: re sum is 2.4e10 > 2^34, needs all 37 bits, result wraps
+30 6 0 0 0 131071 131071 92682 -92682 0 0 0 0 0 0 0 0 0 0 -76781 0 0 0 0 0 0 0 1
+# product exactly +0.5 LSB rounds to 1
+31 6 0 0 0 1 0 65536 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0
+# product exactly -0.5 LSB rounds to 0
+32 6 0 0 0 -1 0 65536 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+# tiny negative product rounds to 0 (sign extension of the 36-bit product)
+33 6 0 0 0 -1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+# mixed signs: -8392, -22125; an unsigned multiplier gives a different answer
+34 6 0 0 0 -20000 30000 -50000 70000 0 0 0 0 0 0 0 0 0 0 -8392 -22125 0 0 0 0 0 0 0
+# stage multiply with the >>2 folded in (shift 19): 0.7071 * (-3+3j)*2^14 / 4
+35 6 0 2 0 -49152 49152 92682 -92682 0 0 0 0 0 0 0 0 0 0 0 17378 0 0 0 0 0 0 0
+# largest in-range multiplier input with W^0 and shift 19
+36 6 0 2 0 131068 0 131071 0 0 0 0 0 0 0 0 0 0 0 32767 0 0 0 0 0 0 0 0
+# forward input shift: x * 2^12 is exact
+37 7 0 -12 0 7 -7 0 0 0 0 0 0 0 0 0 0 0 0 28672 -28672 0 0 0 0 0 0 0
+# 8 * 2^14 = 2^17 does not fit (wraps); -8 * 2^14 = -2^17 fits
+38 7 0 -14 0 8 -8 0 0 0 0 0 0 0 0 0 0 0 0 -131072 -131072 0 0 0 0 0 0 1
+# 2.5 -> 3, -2.5 -> -2
+39 7 0 1 0 5 -5 0 0 0 0 0 0 0 0 0 0 0 0 3 -2 0 0 0 0 0 0 0
+# block-floating-point down-shift of the extremes: -8192, 8192
+40 7 0 4 0 -131072 131071 0 0 0 0 0 0 0 0 0 0 0 0 -8192 8192 0 0 0 0 0 0 0
+# block-floating-point up-shift of the smallest data (s = -13)
+41 7 0 -13 0 1 -1 0 0 0 0 0 0 0 0 0 0 0 0 8192 -8192 0 0 0 0 0 0 0
+# W^0 = 1.0 is stored as 131071 (clamped), sin = 0
+42 8 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 131071 0 0 0 0 0 0 0 0
+# first step: cos just below 1, sin = 50/2^17; forward negates sin
+43 8 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 131071 -50 0 0 0 0 0 0 0
+# same index, inverse: sin not negated
+44 8 1 0 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 131071 50 0 0 0 0 0 0 0
+# 45 degrees: cos = sin = 92682
+45 8 0 0 0 2048 0 0 0 0 0 0 0 0 0 0 0 0 0 92682 -92682 0 0 0 0 0 0 0
+# last index of quadrant 0
+46 8 0 0 0 4095 0 0 0 0 0 0 0 0 0 0 0 0 0 50 -131071 0 0 0 0 0 0 0
+# 90 degrees: cos = 0, sin = 1.0 (ROM entry 4096 = 131071)
+47 8 0 0 0 4096 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -131071 0 0 0 0 0 0 0
+# 90 degrees, inverse
+48 8 1 0 0 4096 0 0 0 0 0 0 0 0 0 0 0 0 0 0 131071 0 0 0 0 0 0 0
+# first index of quadrant 1 (mirrored read)
+49 8 0 0 0 4097 0 0 0 0 0 0 0 0 0 0 0 0 0 -50 -131071 0 0 0 0 0 0 0
+# 180 degrees: cos = -131071 (never -131072)
+50 8 0 0 0 8192 0 0 0 0 0 0 0 0 0 0 0 0 0 -131071 0 0 0 0 0 0 0 0
+# 270 degrees: sin = -1.0, forward imaginary part +131071
+51 8 0 0 0 12288 0 0 0 0 0 0 0 0 0 0 0 0 0 0 131071 0 0 0 0 0 0 0
+# last master index
+52 8 0 0 0 16383 0 0 0 0 0 0 0 0 0 0 0 0 0 131071 50 0 0 0 0 0 0 0
+# only bits 13..0 are used: same as index 0
+53 8 0 0 0 16384 0 0 0 0 0 0 0 0 0 0 0 0 0 131071 0 0 0 0 0 0 0 0
+# DC at 7+7j * 2^12 on all four inputs: z0 = 114688 >> 2 = 28672, others 0
+54 9 0 2 1 28672 28672 28672 28672 28672 28672 28672 28672 131071 0 131071 0 131071 0 28672 28672 0 0 0 0 0 0 0
+# forward: z1 = (a-c) - j(b-d) = 131068 (largest in range), others 0
+55 9 0 2 1 32767 0 0 32767 -32767 0 0 -32767 130441 -12847 128553 -25571 125428 -38048 0 0 0 0 32609 -3212 0 0 0
+# same inputs, inverse: the +-j swap puts 131068 into z3 instead
+56 9 1 0 1 32767 0 0 32767 -32767 0 0 -32767 130441 12847 128553 25571 125428 38048 0 0 0 0 0 0 125424 38047 0
+# last stage, DC at the input limit: z0 = 131068, fits
+57 9 0 0 0 32767 32767 32767 32767 32767 32767 32767 32767 131071 0 131071 0 131071 0 131068 131068 0 0 0 0 0 0 0
+# last stage just past the limit: 4 * 32768 = 2^17 wraps to -2^17
+58 9 0 0 0 32768 -32768 32768 -32768 32768 -32768 32768 -32768 131071 0 131071 0 131071 0 -131072 -131072 0 0 0 0 0 0 1
+# 2-bit style values (+-1, +-3 times 2^12), general twiddles
+59 9 0 2 1 12288 -4096 -4096 12288 4096 4096 -12288 -12288 121551 -49042 94372 -90960 53483 -119664 0 0 5898 -5685 6064 -6864 -1671 3740 0
+# inverse stage as used by block floating point (no output shift)
+60 9 1 0 1 1000 -2000 -3000 4000 5000 -6000 -7000 8000 113520 65521 65565 113495 50 131071 -4000 4000 25322 3850 -3999 6929 -3 -8000 0
+# x[0] = 7-7j, rest 0: every bin = (7-7j) * 2^g exactly (W^0 clamp rounds away)
+61 10 0 0 0 1024 7 -7 0 0 0 0 0 0 0 0 0 0 0 112 -112 112 -112 0 0 0 0 0
+# x[0] = 7-7j, rest 0: every bin = (7-7j) * 2^g exactly (W^0 clamp rounds away)
+62 10 0 0 0 4096 7 -7 0 0 0 0 0 0 0 0 0 0 0 28 -28 28 -28 0 0 0 0 0
+# x[0] = 7-7j, rest 0: every bin = (7-7j) * 2^g exactly (W^0 clamp rounds away)
+63 10 0 0 0 16384 7 -7 0 0 0 0 0 0 0 0 0 0 0 7 -7 7 -7 0 0 0 0 0
+# x[n] = 5-3j for all n: bin 0 = (5-3j) * 2^14, every other bin 0
+64 11 0 0 0 1024 5 -3 0 0 0 0 0 0 0 0 0 0 0 81920 -49152 0 0 0 0 0 0 0
+# x[n] = 5-3j for all n: bin 0 = (5-3j) * 2^14, every other bin 0
+65 11 0 0 0 4096 5 -3 0 0 0 0 0 0 0 0 0 0 0 81920 -49152 0 0 0 0 0 0 0
+# x[n] = 5-3j for all n: bin 0 = (5-3j) * 2^14, every other bin 0
+66 11 0 0 0 16384 5 -3 0 0 0 0 0 0 0 0 0 0 0 81920 -49152 0 0 0 0 0 0 0
+# all-zero spectra: shift 0
+67 12 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+# small spectra (3 + 3 bits): no shift, the product is kept exact
+68 12 0 0 0 7 7 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+# 16 + 1 bits: s = 16 + 1 + 2 - 17 = 2
+69 12 0 0 0 65535 1 0 0 0 0 0 0 0 0 0 0 0 0 2 0 0 0 0 0 0 0 0
+# 15 + 12 bits: s = 12
+70 12 0 0 0 32767 4095 0 0 0 0 0 0 0 0 0 0 0 0 12 0 0 0 0 0 0 0 0
+# 17 + 17 bits: s = 19
+71 12 0 0 0 131071 131071 0 0 0 0 0 0 0 0 0 0 0 0 19 0 0 0 0 0 0 0 0
+# |-2^17| has 18 bits: largest shift, s = 21
+72 12 0 0 0 131072 131072 0 0 0 0 0 0 0 0 0 0 0 0 21 0 0 0 0 0 0 0 0
+# a * b, no shift: (3+j)(1-j) = 4-2j
+73 13 0 0 0 3 1 1 -1 0 0 0 0 0 0 0 0 0 0 4 -2 0 0 0 0 0 0 0
+# a * conj(b), no shift: (3+j)(1+j) = 2+4j
+74 13 1 0 0 3 1 1 -1 0 0 0 0 0 0 0 0 0 0 2 4 0 0 0 0 0 0 0
+# worst case, conj: re = 2 * 2^34 = 2^35, >> 21 = 16384 (fits with margin)
+75 13 1 21 0 -131072 -131072 -131072 -131072 0 0 0 0 0 0 0 0 0 0 16384 0 0 0 0 0 0 0 0
+# worst case, plain: im = 2^35 >> 21 = 16384, re = 0
+76 13 0 21 0 -131072 -131072 -131072 -131072 0 0 0 0 0 0 0 0 0 0 0 16384 0 0 0 0 0 0 0
+# 37-bit sum: im = 2 * 131071^2 = 34359214082 > 2^34, >> 19 = 65535.000004 -> 65535
+77 13 1 19 0 131071 131071 131071 -131071 0 0 0 0 0 0 0 0 0 0 0 65535 0 0 0 0 0 0 0
+# product exactly +0.5 LSB after the shift rounds up to 1
+78 13 0 1 0 1 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 0
+# product exactly -0.5 LSB rounds up to 0
+79 13 0 1 0 -1 0 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+# typical GPS spectra (13 + 10 bits, s = 8), mixed signs
+80 13 1 8 0 5000 -3000 -120 700 0 0 0 0 0 0 0 0 0 0 -10547 -12266 0 0 0 0 0 0 0
+# a shift that is too small (0 instead of 19) overflows and wraps
+81 13 0 0 0 131071 0 131071 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 1
