@@ -3,10 +3,12 @@
  *                   chain (forward FFT x2 -> cq18_spectrum_mul -> inverse FFT)
  *
  * MODES (1 ms = one C/A code period)
- *   GPS_CORR_ZERO_PAD  Fs = 4.092 MHz, 4 samples per chip: 4092 samples,
- *                      zero padded to 4096 (as read_ors() does)
  *   GPS_CORR_FS_4096   Fs = 4.096 MHz, 4.004 samples per chip: exactly 4096
- *                      samples, no padding
+ *                      samples, no padding. The default (main.c "gps" and
+ *                      the default test run).
+ *   GPS_CORR_ZERO_PAD  Fs = 4.092 MHz, 4 samples per chip: 4092 samples,
+ *                      zero padded to 4096 (as read_ors() does). Kept to
+ *                      show the split peak described below.
  * SIGNAL
  *   GPS L1 C/A code, zero Doppler, carrier phase 30 degrees, delayed by
  *   shift_chips chips circularly (as rotate_fwd() in gnss_codes.c; in

@@ -179,12 +179,12 @@ int gps_corr_test_run(uint32_t prn, uint32_t shift_chips, double cn0_dbhz, gps_c
   }
 
   // ---- 18-bit chain
-  (void)fft_q18_plan_init(&plan, (uint32_t)GPS_FFT_N);
+  fft_q18_plan_init(&plan, (uint32_t)GPS_FFT_N);
   g = fft_q18_forward_gain_log2(&plan);
-  (void)fft_q18_forward(&plan, a, &ovf);
-  (void)fft_q18_forward(&plan, b, &ovf);
+  fft_q18_forward(&plan, a, &ovf);
+  fft_q18_forward(&plan, b, &ovf);
   mag = cq18_spectrum_mul(a, b, (uint32_t)GPS_FFT_N, SPECTRUM_MUL_CONJ_B, p, &s, &ovf);
-  (void)fft_q18_inverse_bfp(&plan, p, mag, &e, &ovf);
+  fft_q18_inverse_bfp(&plan, p, mag, &e, &ovf);
   // corr[m] = y[m] * 2^(e + s - 2g) / N
   scale = ldexp(1.0, e + (int32_t)s - 2 * g) / (double)GPS_FFT_N;
 
@@ -193,7 +193,7 @@ int gps_corr_test_run(uint32_t prn, uint32_t shift_chips, double cn0_dbhz, gps_c
   {
     cq18_t bc = b[k];
     bc.im = q18_neg(bc.im, &ovf_alt);
-    b[k] = cq18_mul(a[k], bc, 0u, &ovf_alt); // b reused as the product buffer
+    b[k]  = cq18_mul(a[k], bc, 0u, &ovf_alt); // b reused as the product buffer
   }
   (void)fft_q18_inverse_bfp(&plan, b, bfp_q18_block_mag(b, (uint32_t)GPS_FFT_N), &e_alt, &ovf_alt);
   scale_alt = ldexp(1.0, e_alt + 17 - 2 * g) / (double)GPS_FFT_N;
@@ -218,23 +218,23 @@ int gps_corr_test_run(uint32_t prn, uint32_t shift_chips, double cn0_dbhz, gps_c
     double rr = corr_ref_re[i] / (double)GPS_FFT_N, ri = corr_ref_im[i] / (double)GPS_FFT_N;
     double fr = (double)p[i].re * scale, fi = (double)p[i].im * scale;
     double xr = (double)b[i].re * scale_alt, xi = (double)b[i].im * scale_alt;
-    sig += rr * rr + ri * ri;
-    err += (fr - rr) * (fr - rr) + (fi - ri) * (fi - ri);
-    err_alt += (xr - rr) * (xr - rr) + (xi - ri) * (xi - ri);
+    sig      += rr * rr + ri * ri;
+    err      += (fr - rr) * (fr - rr) + (fi - ri) * (fi - ri);
+    err_alt  += (xr - rr) * (xr - rr) + (xi - ri) * (xi - ri);
     cm_ref[i] = cmag(rr, ri);
-    cm_fx[i] = cmag(fr, fi);
+    cm_fx[i]  = cmag(fr, fi);
     cm_alt[i] = cmag(xr, xi);
   }
-  snr = 10.0 * log10(sig / (err > 0.0 ? err : 1e-30));
+  snr     = 10.0 * log10(sig / (err > 0.0 ? err : 1e-30));
   snr_alt = 10.0 * log10(sig / (err_alt > 0.0 ? err_alt : 1e-30));
 
-  lag_fx = peak_index(cm_fx, (uint32_t)GPS_FFT_N);
-  lag_ref = peak_index(cm_ref, (uint32_t)GPS_FFT_N);
+  lag_fx   = peak_index(cm_fx, (uint32_t)GPS_FFT_N);
+  lag_ref  = peak_index(cm_ref, (uint32_t)GPS_FFT_N);
   lag_late = (lag_expected + (uint32_t)GPS_SPC) % (uint32_t)GPS_FFT_N; // zero-padding alias
   for (i = 0u; i < (uint32_t)GPS_FFT_N; i++) // largest lag more than 2 chips from both peaks
   {
     if (lag_distance(i, lag_expected, (uint32_t)GPS_FFT_N) > 2u * (uint32_t)GPS_SPC &&
-        lag_distance(i, lag_late, (uint32_t)GPS_FFT_N) > 2u * (uint32_t)GPS_SPC &&
+        lag_distance(i, lag_late    , (uint32_t)GPS_FFT_N) > 2u * (uint32_t)GPS_SPC &&
         cm_fx[i] > cm_fx[lag_other])
     {
       lag_other = i;

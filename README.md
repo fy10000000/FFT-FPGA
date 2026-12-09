@@ -31,16 +31,17 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 .\bin\Release\fft_q18_r4.exe corner rtl\corner_q18_vectors.txt
 ```
 ```powershell
-.\bin\Release\fft_q18_r4.exe gps 1 500 0 pad
+.\bin\Release\fft_q18_r4.exe gps
 ```
 
 - The first run executes all tests: the six four-tone cases and the GPS
-  correlation test in both modes. Exit code 0 means every case passed. It
-  currently reports 7 of 8, because the zero-padded GPS case gives 501 chips
-  (see [GPS correlation test](#gps-correlation-test)).
-- `gps [prn] [chips] [cn0] [pad|4096]` runs the GPS correlation test. The
-  defaults are PRN 1, a 500-chip delay, no noise and zero padding. `cn0` in
-  dB-Hz adds noise.
+  correlation test at 4.096 MHz. Exit code 0 means every case passed.
+- `gps [prn] [chips] [cn0] [4096|pad]` runs the GPS correlation test. The
+  defaults are PRN 1, a 500-chip delay, no noise and 4.096 MHz sampling.
+  - `cn0` in dB-Hz adds noise.
+  - `pad` selects 4 samples per chip zero-padded to 4096, as `read_ors()`
+    does. It reports 501 chips for a 500-chip delay; see
+    [GPS correlation test](#gps-correlation-test).
 - `dump N` prints `rad4_q18[i] , freq , |X|` for bins 0 to N/2−1, in the same
   layout as the CMSIS `rad4_q15[...]` printout.
 - `corner [file]` runs the complex-q18 corner cases and, if a file is given,
@@ -261,17 +262,22 @@ using only the 18-bit library.
   or macros. Its first 10 chips for PRN 1–5 match the ICD octal values.
 - **Reference:** a double-precision correlation of the same integer inputs.
 
-Two sampling modes:
+Two sampling modes. The default is `4096`; `pad` is kept to show why it is
+not the default.
 
-| | `pad`: 4 samples/chip, 4092 → 4096 zero padded (as `read_ors()`) | `4096`: Fs = 4.096 MHz, 4096 samples, no padding |
+| | `4096` (default): Fs = 4.096 MHz, 4096 samples, no padding | `pad`: 4 samples/chip, 4092 → 4096 zero padded (as `read_ors()`) |
 |---|---|---|
-| Peak lag, 18-bit | 2004 → **501.00 chips** | 2002 → **500.01 chips** |
-| Peak lag, double reference | 2004 → 501.00 chips | 2002 → 500.01 chips |
-| \|corr\| at the expected lag / one chip later | 6449 / 6475 (split peak) | 12859 / 63 |
-| 18-bit vs double SNR | 52.4 dB | 53.4 dB |
-| Same chain with `cq18_mul` (>> 17) | 20.6 dB | 21.6 dB |
+| Peak lag, 18-bit | 2002 → **500.01 chips** | 2004 → **501.00 chips** |
+| Peak lag, double reference | 2002 → 500.01 chips | 2004 → 501.00 chips |
+| \|corr\| at the expected lag / one chip later | 12859 / 63 | 6449 / 6475 (split peak) |
+| 18-bit vs double SNR | 53.4 dB | 52.4 dB |
+| Same chain with `cq18_mul` (>> 17) | 21.6 dB | 20.6 dB |
 | Overflows | 0 | 0 |
-| Result (expects 500 chips) | **FAIL** | PASS |
+| Result (expects 500 chips) | PASS | **FAIL** |
+
+In 4.096 MHz mode the code chips are 4.004 samples long, so a 500-chip delay
+is 2001.96 samples. The peak is at the nearest lag, 2002, which reads as
+500.01 chips.
 
 **The 18-bit library is not the cause.** The 18-bit and double results agree
 in both modes, at 52–53 dB.

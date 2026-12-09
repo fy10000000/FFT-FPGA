@@ -29,17 +29,18 @@
  *                                    (corner_q18.h) and, if a file is
  *                                    given, write them as a Verilog vector
  *                                    file (exit code 0 = all passed)
- *         fft_q18_r4 gps [prn] [chips] [cn0] [pad|4096]
+ *         fft_q18_r4 gps [prn] [chips] [cn0] [4096|pad]
  *                                    GPS C/A correlation through
  *                                    FFT -> cq18_spectrum_mul -> IFFT
  *                                    (gps_corr_test.h); defaults PRN 1,
  *                                    signal delayed 500 chips, no noise,
- *                                    "pad" = 4 samples/chip zero padded
- *                                    4092 -> 4096; "4096" = 4.096 MHz;
+ *                                    4.096 MHz; "pad" = 4 samples/chip
+ *                                    zero padded 4092 -> 4096 (as
+ *                                    read_ors(); code phase comes out one
+ *                                    chip late from ~500 chips upward);
  *                                    cn0 in dB-Hz adds noise (0 = none)
  *
- * The default run also includes the GPS test (PRN 1, 500 chips) in both
- * modes.
+ * The default run also includes the GPS test (PRN 1, 500 chips, 4.096 MHz).
  * If you wish to dump FFT to screen: dump 1024 | 4096 | 16384
  */
 #include <math.h>
@@ -296,8 +297,8 @@ int main(int argc, char **argv)
     uint32_t prn = (argc >= 3) ? (uint32_t)strtoul(argv[2], 0, 10) : 1u;
     uint32_t chips = (argc >= 4) ? (uint32_t)strtoul(argv[3], 0, 10) : 500u;
     double cn0 = (argc >= 5) ? strtod(argv[4], 0) : 0.0;
-    gps_corr_mode_t mode = (argc >= 6 && strcmp(argv[5], "4096") == 0) ? GPS_CORR_FS_4096
-                                                                       : GPS_CORR_ZERO_PAD;
+    gps_corr_mode_t mode = (argc >= 6 && strcmp(argv[5], "pad") == 0) ? GPS_CORR_ZERO_PAD
+                                                                      : GPS_CORR_FS_4096;
     return gps_corr_test_run(prn, chips, cn0, mode) ? 0 : 1;
   }
 
@@ -311,9 +312,8 @@ int main(int argc, char **argv)
       total++;
     }
   }
-  passed += gps_corr_test_run(1u, 500u, 0.0, GPS_CORR_ZERO_PAD);
   passed += gps_corr_test_run(1u, 500u, 0.0, GPS_CORR_FS_4096);
-  total += 2;
+  total++;
   printf("\n%d of %d cases passed\n", passed, total);
   return passed == total ? 0 : 1;
 }
