@@ -118,7 +118,7 @@ static int evaluate(const corner_q18_vector_t *v, int64_t got[CORNER_Q18_OUTPUTS
     {
       fft_buf[i] = (v->op == CORNER_OP_FFT_DC || i == 0u) ? val : zero;
     }
-    (void)fft_q18_forward(&plan, fft_buf, ovf);
+    fft_q18_forward(&plan, fft_buf, ovf);
     // report bin 0 and bin 1; count any other bin that differs from bin 1
     put_c(got, 0, fft_buf[0]);
     put_c(got, 1, fft_buf[1]);

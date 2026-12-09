@@ -197,7 +197,7 @@ static int run_case(uint32_t n, vector_t vec, int verbose)
   ref_fft_double(ref_re, ref_im, plan.log2n, 0u);
 
   // forward 
-  (void)fft_q18_forward(&plan, buf, &ovf_fwd);
+  fft_q18_forward(&plan, buf, &ovf_fwd);
   for (i = 0u; i < n; i++)
   {
     double dr = (double)buf[i].re - ref_re[i];
@@ -225,7 +225,7 @@ static int run_case(uint32_t n, vector_t vec, int verbose)
   }
 
   // inverse (block floating point) of the forward output 
-  (void)fft_q18_inverse_bfp(&plan, buf, bfp_q18_block_mag(buf, n), &e, &ovf_inv);
+  fft_q18_inverse_bfp(&plan, buf, bfp_q18_block_mag(buf, n), &e, &ovf_inv);
   scale = ldexp(1.0, e) / ((double)n * gain);
   for (i = 0u; i < n; i++)
   {

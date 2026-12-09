@@ -62,7 +62,7 @@ static int check_code_generator(void)
   for (prn = 1u; prn <= 5u; prn++)
   {
     uint32_t bits = 0u;
-    (void)gps_ca_code(prn, 1u, code);
+    gps_ca_code(prn, 1u, code);
     for (i = 0u; i < 10u; i++)
     {
       bits = (bits << 1) | (code[i] > 0 ? 1u : 0u);
@@ -188,14 +188,14 @@ int gps_corr_test_run(uint32_t prn, uint32_t shift_chips, double cn0_dbhz, gps_c
   // corr[m] = y[m] * 2^(e + s - 2g) / N
   scale = ldexp(1.0, e + (int32_t)s - 2 * g) / (double)GPS_FFT_N;
 
-  // ---- same chain with cq18_mul (fixed >> 17, conj done by hand) for comparison
+  // ---- same chain multiply a times conj(b) with cq18_mul (fixed >> 17, conj done by hand) for cross comparison
   for (k = 0u; k < (uint32_t)GPS_FFT_N; k++)
   {
     cq18_t bc = b[k];
     bc.im = q18_neg(bc.im, &ovf_alt);
     b[k]  = cq18_mul(a[k], bc, 0u, &ovf_alt); // b reused as the product buffer
   }
-  (void)fft_q18_inverse_bfp(&plan, b, bfp_q18_block_mag(b, (uint32_t)GPS_FFT_N), &e_alt, &ovf_alt);
+  fft_q18_inverse_bfp(&plan, b, bfp_q18_block_mag(b, (uint32_t)GPS_FFT_N), &e_alt, &ovf_alt);
   scale_alt = ldexp(1.0, e_alt + 17 - 2 * g) / (double)GPS_FFT_N;
 
   // ---- double-precision reference of the same integer inputs

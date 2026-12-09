@@ -109,7 +109,7 @@ fft_q18_result_t fft_q18_forward(const fft_q18_plan_t *plan, cq18_t *buf, uint32
     int32_t pre = (s == 0u) ? -(int32_t)plan->schedule.input_shift : 0;
     uint32_t post = (s + 1u < plan->stages) ? plan->schedule.stage_shift[s]
                                             : plan->schedule.last_shift;
-    (void)fft_q18_stage(plan, buf, s, FFT_Q18_FORWARD, pre, post, ovf);
+    fft_q18_stage(plan, buf, s, FFT_Q18_FORWARD, pre, post, ovf);
   }
   bitrev_q18_permute(buf, plan->log2n);
   return FFT_Q18_OK;
