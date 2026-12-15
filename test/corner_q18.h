@@ -35,6 +35,16 @@
  *   SPEC_SHIFT  12   mag_a, mag_b                       block shift s (spectrum_mul_q18_shift)
  *   SPEC_MUL    13   a.re a.im b.re b.im; dir = 1 for   cq18_mul_shift(a, b, mode, sh)
  *                    a * conj(b), 0 for a * b
+ *   DOP_STEP    14   hz, fs (Hz)                        step = round(hz * 2^32 / fs) mod 2^32
+ *                                                       (doppler_q18_step, host side)
+ *   NCO         15   phase (32-bit, unsigned)           W.re W.im = doppler_q18_nco(phase)
+ *   DOP_MIX     16   x.re x.im, phase; sh               round(x * nco(phase) / 2^sh) - one
+ *                                                       sample of doppler_q18_mix
+ *   (DOP_STEP's step and the phases are unsigned 32-bit values, 0 .. 2^32-1.)
+ *   NONCOH_ALIGN 17  acc_exp, pow_exp; dir = first      acc_shift, pow_shift, new_exp
+ *                                                       (noncoh_q18_align)
+ *   NONCOH_ADD  18   acc, acc_shift, y.re, y.im,        acc_out = noncoh_q18_add(...)
+ *                    pow_shift; dir = first             (acc up to 38 bits, unsigned)
  *
  * C TABLE (corner_q18_vectors.c, generated)
  *   Designated initializers (.op, .dir, .sh, .tw_stage, .in, .out, .ovf,
@@ -74,7 +84,12 @@ typedef enum
   CORNER_OP_FFT_DC      = 11,
   CORNER_OP_SPEC_SHIFT  = 12,
   CORNER_OP_SPEC_MUL    = 13,
-  CORNER_OP_COUNT       = 14
+  CORNER_OP_DOP_STEP    = 14,
+  CORNER_OP_NCO         = 15,
+  CORNER_OP_DOP_MIX     = 16,
+  CORNER_OP_NONCOH_ALIGN = 17,
+  CORNER_OP_NONCOH_ADD  = 18,
+  CORNER_OP_COUNT       = 19
 } corner_q18_op_t;
 
 enum corner_q18_sizes

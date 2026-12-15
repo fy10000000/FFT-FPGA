@@ -424,6 +424,166 @@ const corner_q18_vector_t corner_q18_vectors[] = {
     .in = { 131071, 0, 131071 },
     .out = { 1 }, .ovf = 1,
     .why = "a shift that is too small (0 instead of 19) overflows and wraps" },
+  /* 82 DOP_STEP : hz=1000 fs=4096000 -> step=1048576 ovf=0 */
+  { .op = CORNER_OP_DOP_STEP, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 1000, 4096000 },
+    .out = { 1048576 }, .ovf = 0,
+    .why = "1000 Hz at 4.096 MHz = 2^32 / 4096 = 2^20 exactly" },
+  /* 83 DOP_STEP : hz=-1000 fs=4096000 -> step=4293918720 ovf=0 */
+  { .op = CORNER_OP_DOP_STEP, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { -1000, 4096000 },
+    .out = { 4293918720 }, .ovf = 0,
+    .why = "negative Doppler: two's complement of 2^20 (2^32 - 2^20)" },
+  /* 84 DOP_STEP : hz=0 fs=4096000 -> step=0 ovf=0 */
+  { .op = CORNER_OP_DOP_STEP, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 0, 4096000 },
+    .out = { 0 }, .ovf = 0,
+    .why = "0 Hz: step 0, the NCO stays at phase0" },
+  /* 85 DOP_STEP : hz=3200 fs=4096000 -> step=3355443 ovf=0 */
+  { .op = CORNER_OP_DOP_STEP, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 3200, 4096000 },
+    .out = { 3355443 }, .ovf = 0,
+    .why = "3200 Hz: 3355443.2 rounds down to 3355443" },
+  /* 86 DOP_STEP : hz=-3200 fs=4096000 -> step=4291611853 ovf=0 */
+  { .op = CORNER_OP_DOP_STEP, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { -3200, 4096000 },
+    .out = { 4291611853 }, .ovf = 0,
+    .why = "-3200 Hz: rounding is symmetric, so +f and -f sum to 0 mod 2^32" },
+  /* 87 DOP_STEP : hz=2047999 fs=4096000 -> step=2147482599 ovf=0 */
+  { .op = CORNER_OP_DOP_STEP, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 2047999, 4096000 },
+    .out = { 2147482599 }, .ovf = 0,
+    .why = "largest frequency below fs/2: step just under 2^31" },
+  /* 88 NCO : phase=0 -> w=(131071,0) ovf=0 */
+  { .op = CORNER_OP_NCO, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 0 },
+    .out = { 131071 }, .ovf = 0,
+    .why = "phase 0: W = 1.0, stored as 131071 (clamped), sin = 0" },
+  /* 89 NCO : phase=1073741824 -> w=(0,-131071) ovf=0 */
+  { .op = CORNER_OP_NCO, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 1073741824 },
+    .out = { 0, -131071 }, .ovf = 0,
+    .why = "phase 2^30 = 90 deg: e^(-j pi/2) = -j -> (0, -131071)" },
+  /* 90 NCO : phase=2147483648 -> w=(-131071,0) ovf=0 */
+  { .op = CORNER_OP_NCO, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 2147483648 },
+    .out = { -131071 }, .ovf = 0,
+    .why = "phase 2^31 = 180 deg: (-131071, 0)" },
+  /* 91 NCO : phase=3758096384 -> w=(92682,92682) ovf=0 */
+  { .op = CORNER_OP_NCO, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 3758096384 },
+    .out = { 92682, 92682 }, .ovf = 0,
+    .why = "phase 315 deg: e^(-j 7pi/4) = (+0.7071, +0.7071)" },
+  /* 92 NCO : phase=131071 -> w=(131071,0) ovf=0 */
+  { .op = CORNER_OP_NCO, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 131071 },
+    .out = { 131071 }, .ovf = 0,
+    .why = "just below the rounding point: index 0" },
+  /* 93 NCO : phase=131072 -> w=(131071,-50) ovf=0 */
+  { .op = CORNER_OP_NCO, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 131072 },
+    .out = { 131071, -50 }, .ovf = 0,
+    .why = "exactly half an index: rounds up to index 1 (cos 131071, -sin -50)" },
+  /* 94 NCO : phase=4294967295 -> w=(131071,0) ovf=0 */
+  { .op = CORNER_OP_NCO, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 4294967295 },
+    .out = { 131071 }, .ovf = 0,
+    .why = "accumulator about to wrap: rounds to index 16384, which wraps to 0" },
+  /* 95 DOP_MIX sh=5 : x=(3,3) phase=0 -> y=(12288,12288) ovf=0 */
+  { .op = CORNER_OP_DOP_MIX, .dir = 0, .sh = 5, .tw_stage = 0,
+    .in = { 3, 3 },
+    .out = { 12288, 12288 }, .ovf = 0,
+    .why = "phase 0, FFT-input scale (sh 5): (3+3j) * 2^12 exactly (W^0 clamp rounds away)" },
+  /* 96 DOP_MIX sh=5 : x=(3,-1) phase=1073741824 -> y=(-4096,-12288) ovf=0 */
+  { .op = CORNER_OP_DOP_MIX, .dir = 0, .sh = 5, .tw_stage = 0,
+    .in = { 3, -1, 1073741824 },
+    .out = { -4096, -12288 }, .ovf = 0,
+    .why = "90 deg: -j(3-j) = -1-3j, times 2^12" },
+  /* 97 DOP_MIX sh=5 : x=(1,0) phase=536870912 -> y=(2896,-2896) ovf=0 */
+  { .op = CORNER_OP_DOP_MIX, .dir = 0, .sh = 5, .tw_stage = 0,
+    .in = { 1, 0, 536870912 },
+    .out = { 2896, -2896 }, .ovf = 0,
+    .why = "45 deg: 4096 * (0.7071, -0.7071) = (2896.3, -2896.3) -> (2896, -2896)" },
+  /* 98 DOP_MIX sh=5 : x=(6,5) phase=536870912 -> y=(31859,-2896) ovf=0 */
+  { .op = CORNER_OP_DOP_MIX, .dir = 0, .sh = 5, .tw_stage = 0,
+    .in = { 6, 5, 536870912 },
+    .out = { 31859, -2896 }, .ovf = 0,
+    .why = "largest integer input inside |x| < 8 (|6+5j| = 7.81) at 45 deg: fits below 2^15" },
+  /* 99 DOP_MIX sh=5 : x=(-3,-3) phase=1610612736 -> y=(0,17378) ovf=0 */
+  { .op = CORNER_OP_DOP_MIX, .dir = 0, .sh = 5, .tw_stage = 0,
+    .in = { -3, -3, 1610612736 },
+    .out = { 0, 17378 }, .ovf = 0,
+    .why = "2-bit corner -3-3j at 135 deg, negative products" },
+  /* 100 DOP_MIX sh=17 : x=(3,1) phase=536870912 -> y=(3,-1) ovf=0 */
+  { .op = CORNER_OP_DOP_MIX, .dir = 0, .sh = 17, .tw_stage = 0,
+    .in = { 3, 1, 536870912 },
+    .out = { 3, -1 }, .ovf = 0,
+    .why = "unity scale (sh 17) rounds 2-bit data back to integers: (2.83, -1.41) -> (3, -1)" },
+  /* 101 DOP_MIX sh=5 : x=(-131072,0) phase=0 -> y=(4096,0) ovf=1 */
+  { .op = CORNER_OP_DOP_MIX, .dir = 0, .sh = 5, .tw_stage = 0,
+    .in = { -131072 },
+    .out = { 4096 }, .ovf = 1,
+    .why = "full-scale input with sh 5 overflows: the mixer is meant for small samples" },
+  /* 102 NONCOH_ALIGN first=1 : acc_exp=7 pow_exp=20 -> acc_shift=0 pow_shift=0 new_exp=20 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ALIGN, .dir = 1, .sh = 0, .tw_stage = 0,
+    .in = { 7, 20 },
+    .out = { 0, 0, 20 }, .ovf = 0,
+    .why = "first epoch: the accumulator takes the epoch's exponent, no shifts" },
+  /* 103 NONCOH_ALIGN first=0 : acc_exp=20 pow_exp=20 -> acc_shift=0 pow_shift=0 new_exp=20 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ALIGN, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 20, 20 },
+    .out = { 0, 0, 20 }, .ovf = 0,
+    .why = "equal exponents: nothing is shifted" },
+  /* 104 NONCOH_ALIGN first=0 : acc_exp=20 pow_exp=22 -> acc_shift=2 pow_shift=0 new_exp=22 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ALIGN, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 20, 22 },
+    .out = { 2, 0, 22 }, .ovf = 0,
+    .why = "new epoch 2 larger: the accumulator is shifted right by 2" },
+  /* 105 NONCOH_ALIGN first=0 : acc_exp=22 pow_exp=20 -> acc_shift=0 pow_shift=2 new_exp=22 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ALIGN, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 22, 20 },
+    .out = { 0, 2, 22 }, .ovf = 0,
+    .why = "new epoch 2 smaller: the new power is shifted right by 2" },
+  /* 106 NONCOH_ALIGN first=0 : acc_exp=-4 pow_exp=-6 -> acc_shift=0 pow_shift=2 new_exp=-4 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ALIGN, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { -4, -6 },
+    .out = { 0, 2, -4 }, .ovf = 0,
+    .why = "negative exponents (strong signal, small e): same rule" },
+  /* 107 NONCOH_ADD first=1 : acc=12345 acc_shift=0 y=(3,4) pow_shift=0 -> acc_out=25 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ADD, .dir = 1, .sh = 0, .tw_stage = 0,
+    .in = { 12345, 0, 3, 4 },
+    .out = { 25 }, .ovf = 0,
+    .why = "first epoch: old contents are ignored, acc = 3^2 + 4^2 = 25" },
+  /* 108 NONCOH_ADD first=0 : acc=100 acc_shift=0 y=(3,4) pow_shift=0 -> acc_out=125 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ADD, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 100, 0, 3, 4 },
+    .out = { 125 }, .ovf = 0,
+    .why = "plain sum, no shifts: 100 + 25" },
+  /* 109 NONCOH_ADD first=1 : acc=0 acc_shift=0 y=(-131072,-131072) pow_shift=0 -> acc_out=34359738368 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ADD, .dir = 1, .sh = 0, .tw_stage = 0,
+    .in = { 0, 0, -131072, -131072 },
+    .out = { 34359738368 }, .ovf = 0,
+    .why = "largest power: 2 * (2^17)^2 = 2^35 exactly" },
+  /* 110 NONCOH_ADD first=0 : acc=103079215104 acc_shift=0 y=(-131072,-131072) pow_shift=0 -> acc_out=137438953472 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ADD, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 103079215104, 0, -131072, -131072 },
+    .out = { 137438953472 }, .ovf = 0,
+    .why = "4th worst-case epoch: 4 * 2^35 = 2^37, needs a 38-bit accumulator" },
+  /* 111 NONCOH_ADD first=0 : acc=6 acc_shift=2 y=(1,1) pow_shift=1 -> acc_out=3 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ADD, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 6, 2, 1, 1, 1 },
+    .out = { 3 }, .ovf = 0,
+    .why = "both terms round half up: (6+2)>>2 = 2, (2+1)>>1 = 1 -> 3" },
+  /* 112 NONCOH_ADD first=0 : acc=1000000 acc_shift=1 y=(131071,131071) pow_shift=3 -> acc_out=4295401760 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ADD, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 1000000, 1, 131071, 131071, 3 },
+    .out = { 4295401760 }, .ovf = 0,
+    .why = "full-scale power shifted by 3 plus a shifted accumulator" },
+  /* 113 NONCOH_ADD first=0 : acc=137438953472 acc_shift=40 y=(-1,0) pow_shift=0 -> acc_out=1 ovf=0 */
+  { .op = CORNER_OP_NONCOH_ADD, .dir = 0, .sh = 0, .tw_stage = 0,
+    .in = { 137438953472, 40, -1 },
+    .out = { 1 }, .ovf = 0,
+    .why = "exponent gap far beyond real data: the acc term rounds to 0, leaving |y|^2 = 1" },
 };
 
-const uint32_t corner_q18_vector_count = 82u;
+const uint32_t corner_q18_vector_count = 114u;

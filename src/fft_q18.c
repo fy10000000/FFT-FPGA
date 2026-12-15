@@ -96,7 +96,10 @@ uint32_t fft_q18_stage(const fft_q18_plan_t *plan, cq18_t *buf, uint32_t stage,
   return mag;
 }
 
-fft_q18_result_t fft_q18_forward(const fft_q18_plan_t *plan, cq18_t *buf, uint32_t *ovf)
+// Forward schedule; apply_input_shift = 0 when the caller already scaled the
+// input by 2^input_shift (fft_q18_forward_prescaled).
+static fft_q18_result_t forward_run(const fft_q18_plan_t *plan, cq18_t *buf, int apply_input_shift,
+                                    uint32_t *ovf)
 {
   uint32_t s;
 
@@ -106,13 +109,23 @@ fft_q18_result_t fft_q18_forward(const fft_q18_plan_t *plan, cq18_t *buf, uint32
   }
   for (s = 0u; s < plan->stages; s++)
   {
-    int32_t pre = (s == 0u) ? -(int32_t)plan->schedule.input_shift : 0;
+    int32_t pre = (s == 0u && apply_input_shift) ? -(int32_t)plan->schedule.input_shift : 0;
     uint32_t post = (s + 1u < plan->stages) ? plan->schedule.stage_shift[s]
                                             : plan->schedule.last_shift;
     fft_q18_stage(plan, buf, s, FFT_Q18_FORWARD, pre, post, ovf);
   }
   bitrev_q18_permute(buf, plan->log2n);
   return FFT_Q18_OK;
+}
+
+fft_q18_result_t fft_q18_forward(const fft_q18_plan_t *plan, cq18_t *buf, uint32_t *ovf)
+{
+  return forward_run(plan, buf, 1, ovf);
+}
+
+fft_q18_result_t fft_q18_forward_prescaled(const fft_q18_plan_t *plan, cq18_t *buf, uint32_t *ovf)
+{
+  return forward_run(plan, buf, 0, ovf);
 }
 
 fft_q18_result_t fft_q18_inverse_bfp(const fft_q18_plan_t *plan, cq18_t *buf, uint32_t in_mag,

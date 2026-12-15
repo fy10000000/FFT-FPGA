@@ -84,6 +84,8 @@
     <ClCompile Include="src\bitrev_q18.c" />
     <ClCompile Include="src\fft_q18.c" />
     <ClCompile Include="src\spectrum_mul_q18.c" />
+    <ClCompile Include="src\doppler_q18.c" />
+    <ClCompile Include="src\noncoh_q18.c" />
     <ClCompile Include="test\ref_fft_double.c" />
     <ClCompile Include="test\corner_q18.c" />
     <ClCompile Include="test\gps_ca_code.c" />
@@ -102,6 +104,8 @@
     <ClInclude Include="src\bitrev_q18.h" />
     <ClInclude Include="src\fft_q18.h" />
     <ClInclude Include="src\spectrum_mul_q18.h" />
+    <ClInclude Include="src\doppler_q18.h" />
+    <ClInclude Include="src\noncoh_q18.h" />
     <ClInclude Include="test\ref_fft_double.h" />
     <ClInclude Include="test\corner_q18.h" />
     <ClInclude Include="test\gps_ca_code.h" />

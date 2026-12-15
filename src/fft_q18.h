@@ -122,6 +122,15 @@ uint32_t fft_q18_stage(const fft_q18_plan_t *plan, cq18_t *buf, uint32_t stage,
    out: buf[0..N-1] = 2^g * DFT, natural order (g: fft_q18_forward_gain_log2) */
 fft_q18_result_t fft_q18_forward(const fft_q18_plan_t *plan, cq18_t *buf, uint32_t *ovf);
 
+/* Forward FFT of input that is already scaled by 2^input_shift (2^12), e.g.
+   the output of doppler_q18_mix with DOPPLER_Q18_SHIFT_FFT_IN. The stage-0
+   left shift is skipped; everything else is fft_q18_forward. The extra 12
+   bits keep the fraction that a carrier or Doppler rotation produces.
+   in : buf[0..N-1] = x * 2^12, |x| < 8 (|buf| < 2^15)
+   out: as fft_q18_forward (X_out = 2^g * DFT(x));
+        fft_q18_forward_prescaled(buf << 12) == fft_q18_forward(buf), bit for bit */
+fft_q18_result_t fft_q18_forward_prescaled(const fft_q18_plan_t *plan, cq18_t *buf, uint32_t *ovf);
+
 /* Inverse FFT, block floating point.
    in : buf[0..N-1] spectrum (any 18-bit values), in_mag >= block magnitude
         of buf (bfp_q18_block_mag(buf, N))

@@ -39,8 +39,16 @@
  *                                    read_ors(); code phase comes out one
  *                                    chip late from ~500 chips upward);
  *                                    cn0 in dB-Hz adds noise (0 = none)
+ *         fft_q18_r4 doppler [prn] [chips] [hz] [cn0] [epochs]
+ *                                    Doppler search with doppler_q18_mix:
+ *                                    21 hypotheses -5..+5 kHz, step 500 Hz;
+ *                                    defaults PRN 1, 500 chips, +3200 Hz,
+ *                                    no noise, 4 epochs (1 ms each) summed
+ *                                    non-coherently (noncoh_q18)
  *
- * The default run also includes the GPS test (PRN 1, 500 chips, 4.096 MHz).
+ * The default run also includes the GPS test (PRN 1, 500 chips, 4.096 MHz)
+ * and the Doppler search (PRN 1, 500 chips, +3200 Hz, 4 epochs) without
+ * noise and at 40 dB-Hz.
  * If you wish to dump FFT to screen: dump 1024 | 4096 | 16384
  */
 #include <math.h>
@@ -301,6 +309,15 @@ int main(int argc, char **argv)
                                                                       : GPS_CORR_FS_4096;
     return gps_corr_test_run(prn, chips, cn0, mode) ? 0 : 1;
   }
+  if (argc >= 2 && strcmp(argv[1], "doppler") == 0)
+  {
+    uint32_t prn = (argc >= 3) ? (uint32_t)strtoul(argv[2], 0, 10) : 1u;
+    uint32_t chips = (argc >= 4) ? (uint32_t)strtoul(argv[3], 0, 10) : 500u;
+    int32_t hz = (argc >= 5) ? (int32_t)strtol(argv[4], 0, 10) : 3200;
+    double cn0 = (argc >= 6) ? strtod(argv[5], 0) : 0.0;
+    uint32_t epochs = (argc >= 7) ? (uint32_t)strtoul(argv[6], 0, 10) : 4u;
+    return gps_doppler_test_run(prn, chips, hz, cn0, epochs) ? 0 : 1;
+  }
 
   printf("18-bit radix-4 FFT test: Fs = %.0f Hz, tones %.0f, %.0f, %.0f, %.0f Hz\n", test_fs,
          test_tone_hz[0], test_tone_hz[1], test_tone_hz[2], test_tone_hz[3]);
@@ -313,7 +330,9 @@ int main(int argc, char **argv)
     }
   }
   passed += gps_corr_test_run(1u, 500u, 0.0, GPS_CORR_FS_4096);
-  total++;
+  passed += gps_doppler_test_run(1u, 500u, 3200, 0.0, 4u);
+  passed += gps_doppler_test_run(1u, 500u, 3200, 40.0, 4u);
+  total += 3;
   printf("\n%d of %d cases passed\n", passed, total);
   return passed == total ? 0 : 1;
 }

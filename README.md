@@ -33,9 +33,19 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 ```powershell
 .\bin\Release\fft_q18_r4.exe gps prn chips cno pad   (pad is optional for 4092 samples + 0000; otherwise fully populated 4096)
 ```
+```powershell
+.\bin\Release\fft_q18_r4.exe doppler 1 500 3200
+```
 
-- The first run executes all tests: the six four-tone cases and the GPS
-  correlation test at 4.096 MHz. Exit code 0 means every case passed.
+- The first run executes all tests: the six four-tone cases, the GPS
+  correlation test at 4.096 MHz and the Doppler search without noise and at
+  40 dB-Hz. Exit code 0 means every case passed (9 of 9).
+- `doppler [prn] [chips] [hz] [cn0] [epochs]` runs the Doppler search test:
+  21 hypotheses from −5 to +5 kHz in 500 Hz steps, with `epochs` 1 ms
+  correlations summed non-coherently. The defaults are PRN 1, a 500-chip
+  delay, +3200 Hz, no noise and 4 epochs; `hz` must be within ±5000 and
+  `epochs` 1 to 8. See
+  [Doppler search test](#doppler-search-test).
 - `gps [prn] [chips] [cn0] [4096|pad]` runs the GPS correlation test. The
   defaults are PRN 1, a 500-chip delay, no noise and 4.096 MHz sampling.
   - `cn0` in dB-Hz adds noise.
@@ -62,9 +72,11 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 | `src/fft_q18.h/.c` | Plan, schedule, stage engine, forward and inverse transforms | Top-level FSM. Forward and inverse share one stage engine. |
 | `src/fft_q18_dir.h` | Direction enum | 1-bit `inverse` input |
 | `src/spectrum_mul_q18.h/.c` | `cq18_spectrum_mul`: point-by-point product of two spectra (optionally conjugating b), with one block shift | One complex multiplier, a shift chosen per block, an OR-reduce register |
-| `test/main.c` | Four-tone test, CMSIS-style dump, and the `corner` and `gps` options | Testbench stimulus |
+| `src/doppler_q18.h/.c` | Doppler wipe-off: NCO (32-bit phase accumulator into the twiddle ROM) and complex mixer for a `cq18_t` array | Phase accumulator, second read port on the twiddle ROM, one complex multiplier |
+| `src/noncoh_q18.h/.c` | Non-coherent integration: sums \|corr\|² of several epochs into a block-floating-point accumulator | Two squarers, two rounding right shifters, an adder and an accumulator RAM (38 bits for 4 epochs) |
+| `test/main.c` | Four-tone test, CMSIS-style dump, and the `corner`, `gps` and `doppler` options | Testbench stimulus |
 | `test/gps_ca_code.h/.c` | GPS C/A code generator, adapted from `getCode()` in `gnss_codes.c` | — |
-| `test/gps_corr_test.h/.c` | GPS code-phase test: FFT, spectrum multiply, inverse FFT | — |
+| `test/gps_corr_test.h/.c` | GPS code-phase test (FFT, spectrum multiply, inverse FFT) and the Doppler search test | — |
 | `test/ref_fft_double.*` | Double-precision reference FFT | — |
 | `test/corner_q18.h/.c`, `test/corner_q18_vectors.c` | Corner-case vectors and the `corner` option | Unit-level testbench vectors |
 | `rtl/twiddle_q18_rom.mem` | ROM contents (18-bit hex) | `$readmemh` file |
@@ -137,6 +149,89 @@ Multiplies two spectra point by point, for fast convolution or correlation.
 - **Why not `cq18_mul`:** it always divides by 2^17 because it treats one
   operand as a Q1.17 twiddle. In the GPS test that loses about 32 dB (20.6 dB
   vs 52.4 dB SNR).
+
+### `doppler_q18_mix(in, out, n, phase0, step, shift, &ovf)`
+Removes a carrier (Doppler) offset from a block of samples, one hypothesis
+per call.
+- **Computes:** out[i] = round(in[i] · W_i / 2^shift), where W_i is the
+  Q1.17 NCO value ≈ 2^17 · e^(−j2π·phase_i/2^32) and
+  phase_i = phase0 + i·step (mod 2^32).
+- **Input:**
+  - `in[n]`: samples, for example 2-bit I/Q. `out` may be the same array.
+  - `phase0`: phase of the first sample (2^32 = one cycle).
+  - `step`: from `doppler_q18_step(f_h, fs_hz)` = round(f_h · 2^32 / fs).
+    Mixing with the step for f_h removes a carrier at +f_h.
+  - `shift`: `DOPPLER_Q18_SHIFT_FFT_IN` (5) or `DOPPLER_Q18_SHIFT_UNITY` (17).
+- **Output:** `out[n]`. **Returns** phase0 + n·step, so a following block can
+  continue without a phase jump.
+- **Use `DOPPLER_Q18_SHIFT_FFT_IN` before an FFT.** It gives in·W·2^12, the
+  value the FFT would have after its own 2^12 input shift, and keeps 12
+  fraction bits of the rotation. Feed it to the new
+  `fft_q18_forward_prescaled()`, which is `fft_q18_forward()` without that
+  input shift. At zero Doppler this pair is bit-identical to
+  `fft_q18_forward()`. With `SHIFT_UNITY`, 2-bit samples are rounded back to
+  integers, which costs about 60 dB of accuracy (20 dB vs 79 dB).
+- **Input limit:** the FFT limit, |x| < 8 for integer samples.
+- **Hardware:**
+  - a 32-bit phase accumulator,
+  - the phase rounded to 14 bits, m = (phase + 2^17) >> 18, which addresses
+    the FFT's quarter-wave twiddle ROM (a second read port),
+  - one complex multiplier, the same operation as `cq18_mul_shift`.
+- **Accuracy:** the worst-case phase error is π/16384 rad. Measured against
+  an exact rotation, the error is 79 dB below the signal (at most 3.4 LSB of
+  2^−12).
+- `doppler_q18_step()` runs on the host CPU; the FPGA only receives `step`.
+  `doppler_q18_nco(phase)` returns a single NCO value.
+
+Search loop for one block (the replica spectrum B is computed once):
+
+```c
+for (f_h = -5000; f_h <= 5000; f_h += 500) {
+  doppler_q18_mix(sig, a, N, 0, doppler_q18_step(f_h, fs), DOPPLER_Q18_SHIFT_FFT_IN, &ovf);
+  fft_q18_forward_prescaled(&plan, a, &ovf);
+  mag = cq18_spectrum_mul(a, B, N, SPECTRUM_MUL_CONJ_B, p, &s, &ovf);
+  fft_q18_inverse_bfp(&plan, p, mag, &e, &ovf);
+  /* peak of |p[m]| * 2^(e + s - 2g): the largest over f_h gives Doppler and code phase */
+}
+```
+
+### `noncoh_q18_accumulate(acc, n, acc_exp, first, y, y_exp)`
+Adds one epoch's |corr|² to a power accumulator (non-coherent integration).
+- **Input:**
+  - `y[n]`: one epoch's correlation from `fft_q18_inverse_bfp`.
+  - `y_exp = e + s − 2g` for that epoch, so corr = y·2^y_exp / N.
+  - `acc[n]`, `acc_exp`: the accumulator so far. Pass `first = 1` for the
+    first epoch; the old contents are then ignored.
+- **Output:** `acc[n]` updated in place. **Returns** the new exponent, with
+  acc[m]·2^acc_exp ≈ Σ |y[m]|²·2^(2·y_exp) over the epochs (the common
+  1/N² is left out).
+- **Per epoch:** `noncoh_q18_align` picks new_exp = max(acc_exp, 2·y_exp).
+  Only the term with the smaller exponent is shifted right (rounded), so the
+  larger term is kept exactly.
+- **Per element:** acc = rshift(acc, acc_shift) + rshift(re² + im², pow_shift),
+  with the power exact (< 2^35).
+- **Width:** 35 + ceil(log2 K) + 1 bits for K epochs, i.e. **38 bits for 4**.
+  The C model uses `uint64_t`.
+- **Peak search:** within one hypothesis every lag shares `acc_exp`, so the
+  largest `acc[m]` is the peak. To compare hypotheses, use
+  acc[m]·2^acc_exp.
+- **Hardware:** one read-modify-write pass over an accumulator RAM per
+  epoch, fed by the inverse-FFT output stream: two squarers, two rounding
+  barrel shifters and an adder. The exponent logic runs once per epoch.
+
+The search loop from `doppler_q18_mix` becomes, per hypothesis:
+
+```c
+phase = 0;
+for (ep = 0; ep < 4; ep++) {
+  phase = doppler_q18_mix(sig + ep * N, a, N, phase, step_h, DOPPLER_Q18_SHIFT_FFT_IN, &ovf);
+  fft_q18_forward_prescaled(&plan, a, &ovf);
+  mag = cq18_spectrum_mul(a, B, N, SPECTRUM_MUL_CONJ_B, p, &s, &ovf);
+  fft_q18_inverse_bfp(&plan, p, mag, &e, &ovf);
+  acc_exp = noncoh_q18_accumulate(acc, N, acc_exp, ep == 0, p, e + s - 2 * g);
+}
+/* peak of acc[m]; compare hypotheses with acc[m] * 2^acc_exp */
+```
 
 ## Scaling schedule (kept identical to the Bambu-tested design)
 
@@ -309,6 +404,87 @@ The zero-padded mode also loses up to half the peak height, which is up to
 - use an FFT length equal to the code period,
 - correlate 2 ms of signal against a zero-padded 1 ms replica in a 16K FFT.
 
+## Doppler search test
+
+`fft_q18_r4.exe doppler` adds a carrier offset to the 4.096 MHz GPS signal
+and searches for it with `doppler_q18_mix`, summing several 1 ms epochs
+non-coherently with `noncoh_q18`.
+
+- **Signal:** PRN 1, delayed 500 chips, on a continuous carrier at +3200 Hz
+  (phase 30° at sample 0), 2-bit I and Q, 4 epochs (4 ms) by default.
+  - With 3 or more epochs the navigation data bit flips sign at epoch 2.
+    A coherent sum would cancel; the non-coherent sum is unaffected.
+  - Code Doppler is ignored; it is under 0.013 chips in 4 ms at 5 kHz.
+- **Search:** 21 hypotheses, −5000 to +5000 Hz in 500 Hz steps. For each
+  hypothesis and each epoch:
+  1. mix, carrying the NCO phase over from the previous epoch,
+  2. `fft_q18_forward_prescaled`,
+  3. `cq18_spectrum_mul`,
+  4. `fft_q18_inverse_bfp`,
+  5. `noncoh_q18_accumulate`.
+
+  The largest accumulated peak over all hypotheses gives the Doppler and the
+  code phase. A double-precision chain with exact wipe-off runs alongside.
+- **Detection margin:** reported at the best hypothesis as two power ratios:
+  peak/mean, and peak/next-largest lag (more than 1 chip from the peak).
+
+Unit checks:
+
+| Check | Result |
+|---|---|
+| `doppler_q18_step`: 1000 Hz at 4.096 MHz = 2^20 exactly; −1000 Hz is its two's complement; ±f sum to 0 | PASS |
+| One call over 4096 samples = two calls of 2048 continued with the returned phase, bit for bit; returned phase = phase0 + N·step | PASS |
+| `SHIFT_FFT_IN` output vs exact rotation: SNR ≥ 65 dB | 78.7 dB, max error 3.4 LSB of 2^−12 |
+| Zero Doppler: mix + `fft_q18_forward_prescaled` = `fft_q18_forward`, bit for bit | PASS |
+| Non-coherent accumulator vs double sum of \|corr\|², best hypothesis: SNR ≥ 40 dB | 61 dB without noise, 51 dB at 36–40 dB-Hz |
+
+Search result (PRN 1, 500 chips, +3200 Hz, 4 epochs, no noise):
+- The best hypothesis is **+3000 Hz**, the nearest grid point, with the code
+  phase at **500.01 chips**. The double reference agrees.
+- RMS peak |corr| per epoch: 11754 at +3000 Hz, 10795 at +3500 Hz. The
+  neighbour ratio (1.089) matches the 1 ms sinc loss for 200 and 300 Hz
+  residuals (0.935 / 0.858 = 1.090).
+- Detection margin: peak/mean 28.4 dB, peak/next-largest lag 22.5 dB.
+- No overflows.
+
+Other runs at 4 epochs, no noise or 45 dB-Hz, all **PASS**:
+
+| PRN | Delay (chips) | Doppler (Hz) | C/N0 (dB-Hz) | Best hypothesis | Code phase |
+|---|---|---|---|---|---|
+| 1 | 500 | −4100 | none | −4000 | 500.01 |
+| 7 | 800 | +1750 | none | +2000 | 799.97 |
+| 12 | 100 | −250 | none | −500 | 99.90 |
+| 1 | 500 | +3200 | 45 | +3000 | 500.01 |
+| 3 | 1000 | +4900 | 45 | +5000 | 1000.02 |
+
++1750 and −250 Hz lie halfway between two hypotheses, so either neighbour
+passes.
+
+### 1 epoch vs 4 epochs at low C/N0
+
+Six signals (PRN/delay/Doppler: 1/500/+3200, 7/800/−1700, 12/100/+4100,
+3/1000/−4400, 20/300/+900, 25/650/−2600), counting how many find the right
+Doppler and code phase:
+
+| C/N0 (dB-Hz) | 1 epoch | 4 epochs |
+|---|---|---|
+| 42 | 2 of 6 | **6 of 6** |
+| 40 | 1 of 6 | **6 of 6** |
+| 38 | 1 of 6 | 4 of 6 |
+| 36 | 0 of 6 | 1 of 6 |
+
+- Four epochs move the working point down by about 3–4 dB, as expected for
+  a 4× non-coherent sum.
+- In every run, including the failures, the 18-bit chain picks the same
+  Doppler and lag as the double reference. The failures are noise, not
+  arithmetic.
+- Below about 38 dB-Hz, more epochs are needed. The test accepts up to 8
+  (`doppler 1 500 3200 36 8`). In hardware, an accumulator for K epochs
+  needs 36 + ceil(log2 K) bits.
+- The default run includes the 40 dB-Hz, 4-epoch case. Its noise is
+  seeded, so it gives the same result every time (peak/next-largest lag
+  2.1 dB).
+
 ## Verification
 
 `verify\build_xcheck.bat` compiles this library together with
@@ -328,14 +504,14 @@ stepping through the master index with stride 16384/N.
 
 ## Corner cases for Verilog testbenches
 
-`fft_q18_r4.exe corner rtl\corner_q18_vectors.txt` runs 82 vectors through the
+`fft_q18_r4.exe corner rtl\corner_q18_vectors.txt` runs 114 vectors through the
 library and writes them to a text file. A Verilog testbench can apply the same
 inputs to each RTL module and compare the outputs bit for bit.
 
 **Where the expected values come from.** `tools/gen_corner_vectors.py`
 computes them with its own Python model of rules S1–S5 and M1–M5, using
 unbounded integers. They are not produced by the C library, so the `corner`
-run checks the C library against the spec (82 of 82 pass), and the RTL gets
+run checks the C library against the spec (114 of 114 pass), and the RTL gets
 checked against the same numbers.
 
 To add a case, edit the generator, run
@@ -356,6 +532,11 @@ To add a case, edit the generator, run
 | `FFT_IMPULSE`, `FFT_DC` | 6 | At 1K, 4K and 16K: an impulse gives every bin = x·2^g exactly; DC gives bin 0 = x·2^14 and every other bin 0 |
 | `SPEC_SHIFT` | 6 | Block-shift selection: all zero, small spectra (no shift), 16+1, 15+12 and 17+17 bits, and \|−2^17\| = 18 bits (largest shift, 21) |
 | `SPEC_MUL` | 9 | Plain and conjugate products, the −2^17 worst case at shift 21 (both modes), a 37-bit sum, exactly ±0.5 LSB, typical GPS-size spectra with mixed signs, a too-small shift that overflows |
+| `DOP_STEP` | 6 | Host-side phase step: 1000 Hz at 4.096 MHz = 2^20 exactly, its negative (two's complement), 0 Hz, ±3200 Hz (symmetric rounding), the largest frequency below fs/2 |
+| `NCO` | 7 | Phase 0, 90°, 180°, 315°; just below and exactly at the half-index rounding point; phase 2^32 − 1, which rounds to index 16384 and wraps to 0 |
+| `DOP_MIX` | 7 | One sample of `doppler_q18_mix`: phase 0 at FFT-input scale (exactly x·2^12), 90°, 45°, the largest integer input 6+5j, −3−3j at 135°, unity scale (sh 17) rounding 2-bit data to integers, a full-scale input that overflows |
+| `NONCOH_ALIGN` | 5 | Exponent alignment: first epoch, equal exponents, new epoch larger (accumulator shifted), new epoch smaller (power shifted), negative exponents |
+| `NONCOH_ADD` | 7 | First epoch ignores old contents; plain sum; the largest power 2^35; the 4th worst-case epoch reaching 2^37 (38-bit accumulator); round-half-up on both terms; a shifted full-scale power; an exponent gap so large the accumulator term rounds to 0 |
 
 The `ovf` column is 1 when the operation deliberately goes past the 18-bit
 range. The RTL must still match those outputs bit for bit, because the wrap
@@ -379,8 +560,9 @@ holds only the fields that operation uses:
   compared bit for bit.
 - Complex values are written re then im. All numbers are signed decimal.
 - The control columns are named for the operation:
-  - `inverse` (TWIDDLE, BFLY) or `conj` (SPEC_MUL),
-  - `sh` (ROUND_SHIFT, MUL, BFLY, SPEC_MUL) or `s` (SCALE_POW2, a signed
+  - `inverse` (TWIDDLE, BFLY), `conj` (SPEC_MUL) or `first` (NONCOH_ALIGN,
+    NONCOH_ADD; 1 for the first epoch),
+  - `sh` (ROUND_SHIFT, MUL, BFLY, SPEC_MUL, DOP_MIX) or `s` (SCALE_POW2, a signed
     exponent),
   - `tw_stage` (BFLY).
 - Lines starting with `#` are comments, and so is text after `#` on a data
@@ -389,6 +571,10 @@ holds only the fields that operation uses:
   section are not always consecutive.
 - The `WRAP` and `ROUND_SHIFT` inputs need a signed register of at least
   37 bits.
+- The `phase` inputs and the `DOP_STEP` `step` output are unsigned 32-bit
+  values (0 to 2^32 − 1), written as positive decimals. Read them into a
+  64-bit `longint` and keep the low 32 bits.
+- The `NONCOH_ADD` `acc` and `acc_out` values are unsigned, up to 38 bits.
 
 The console output of `corner` uses the same layout, with a `result` column
 added. In `test/corner_q18_vectors.c` every entry uses named fields and has a

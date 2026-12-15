@@ -2,13 +2,13 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Library">
-      <UniqueIdentifier>{0780E1E3-8190-496B-8357-84869C500F3D}</UniqueIdentifier>
+      <UniqueIdentifier>{FDE65216-99FE-4764-81D4-D795360BC75A}</UniqueIdentifier>
     </Filter>
     <Filter Include="Test">
-      <UniqueIdentifier>{E594CAFF-41BA-4AC8-B3D6-2F967B45AD9E}</UniqueIdentifier>
+      <UniqueIdentifier>{9A81D0FB-D9F4-4136-8C8C-417CB877E4AB}</UniqueIdentifier>
     </Filter>
     <Filter Include="Docs and tools">
-      <UniqueIdentifier>{469C219A-76A6-4BF3-B72F-361A1AFDE293}</UniqueIdentifier>
+      <UniqueIdentifier>{C65EA9D4-A89D-4A47-BE56-444FD8C0C10C}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -40,6 +40,12 @@
       <Filter>Library</Filter>
     </ClCompile>
     <ClCompile Include="src\spectrum_mul_q18.c">
+      <Filter>Library</Filter>
+    </ClCompile>
+    <ClCompile Include="src\doppler_q18.c">
+      <Filter>Library</Filter>
+    </ClCompile>
+    <ClCompile Include="src\noncoh_q18.c">
       <Filter>Library</Filter>
     </ClCompile>
     <ClCompile Include="test\ref_fft_double.c">
@@ -90,6 +96,12 @@
       <Filter>Library</Filter>
     </ClInclude>
     <ClInclude Include="src\spectrum_mul_q18.h">
+      <Filter>Library</Filter>
+    </ClInclude>
+    <ClInclude Include="src\doppler_q18.h">
+      <Filter>Library</Filter>
+    </ClInclude>
+    <ClInclude Include="src\noncoh_q18.h">
       <Filter>Library</Filter>
     </ClInclude>
     <ClInclude Include="test\ref_fft_double.h">

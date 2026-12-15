@@ -234,6 +234,88 @@ v_spec_mul((-1, 0), (1, 0), False, 1, "product exactly -0.5 LSB rounds up to 0")
 v_spec_mul((5000, -3000), (-120, 700), True, 8, "typical GPS spectra (13 + 10 bits, s = 8), mixed signs")
 v_spec_mul((MX, 0), (MX, 0), False, 0, "a shift that is too small (0 instead of 19) overflows and wraps")
 
+# Doppler NCO and mixer (doppler_q18.h)
+def dop_step(hz, fs):                    # round(hz * 2^32 / fs), half away from zero, mod 2^32
+    num = hz << 32
+    q = (num + fs // 2) // fs if num >= 0 else -((-num + fs // 2) // fs)
+    return q & 0xFFFFFFFF
+
+def nco(phase):                          # 32-bit phase rounded to the 14-bit ROM index
+    m = ((phase + (1 << 17)) & 0xFFFFFFFF) >> 18
+    return twiddle(m, False)             # (cos, -sin) = e^(-j theta)
+
+def v_dop_step(hz, fs, why):
+    f = Flag(); add("CORNER_OP_DOP_STEP", [hz, fs], [dop_step(hz, fs)], f, why)
+
+def v_nco(phase, why):
+    f = Flag(); add("CORNER_OP_NCO", [phase], nco(phase), f, why)
+
+def v_dop_mix(x, phase, sh, why):
+    f = Flag(); w = nco(phase)
+    re, im = x[0] * w[0] - x[1] * w[1], x[1] * w[0] + x[0] * w[1]
+    add("CORNER_OP_DOP_MIX", [*x, phase], [round_shift(re, sh, f), round_shift(im, sh, f)], f, why, sh=sh)
+
+FS = 4096000
+v_dop_step(1000, FS, "1000 Hz at 4.096 MHz = 2^32 / 4096 = 2^20 exactly")
+v_dop_step(-1000, FS, "negative Doppler: two's complement of 2^20 (2^32 - 2^20)")
+v_dop_step(0, FS, "0 Hz: step 0, the NCO stays at phase0")
+v_dop_step(3200, FS, "3200 Hz: 3355443.2 rounds down to 3355443")
+v_dop_step(-3200, FS, "-3200 Hz: rounding is symmetric, so +f and -f sum to 0 mod 2^32")
+v_dop_step(FS // 2 - 1, FS, "largest frequency below fs/2: step just under 2^31")
+
+v_nco(0, "phase 0: W = 1.0, stored as 131071 (clamped), sin = 0")
+v_nco(1 << 30, "phase 2^30 = 90 deg: e^(-j pi/2) = -j -> (0, -131071)")
+v_nco(1 << 31, "phase 2^31 = 180 deg: (-131071, 0)")
+v_nco(0xE0000000, "phase 315 deg: e^(-j 7pi/4) = (+0.7071, +0.7071)")
+v_nco((1 << 17) - 1, "just below the rounding point: index 0")
+v_nco(1 << 17, "exactly half an index: rounds up to index 1 (cos 131071, -sin -50)")
+v_nco(0xFFFFFFFF, "accumulator about to wrap: rounds to index 16384, which wraps to 0")
+
+v_dop_mix((3, 3), 0, 5, "phase 0, FFT-input scale (sh 5): (3+3j) * 2^12 exactly (W^0 clamp rounds away)")
+v_dop_mix((3, -1), 1 << 30, 5, "90 deg: -j(3-j) = -1-3j, times 2^12")
+v_dop_mix((1, 0), 1 << 29, 5, "45 deg: 4096 * (0.7071, -0.7071) = (2896.3, -2896.3) -> (2896, -2896)")
+v_dop_mix((6, 5), 1 << 29, 5, "largest integer input inside |x| < 8 (|6+5j| = 7.81) at 45 deg: fits below 2^15")
+v_dop_mix((-3, -3), 0x60000000, 5, "2-bit corner -3-3j at 135 deg, negative products")
+v_dop_mix((3, 1), 1 << 29, 17, "unity scale (sh 17) rounds 2-bit data back to integers: (2.83, -1.41) -> (3, -1)")
+v_dop_mix((MN, 0), 0, 5, "full-scale input with sh 5 overflows: the mixer is meant for small samples")
+
+# non-coherent integration (noncoh_q18.h)
+def urshift(v, k):                       # unsigned round-half-up right shift
+    if k == 0:
+        return v
+    if k >= 63:
+        return 0
+    return (v + (1 << (k - 1))) >> k
+
+def nc_align(acc_exp, pow_exp, first):
+    if first:
+        return 0, 0, pow_exp
+    e = max(acc_exp, pow_exp)
+    return e - acc_exp, e - pow_exp, e
+
+def v_nc_align(acc_exp, pow_exp, first, why):
+    f = Flag(); add("CORNER_OP_NONCOH_ALIGN", [acc_exp, pow_exp], list(nc_align(acc_exp, pow_exp, first)), f, why,
+                    d=1 if first else 0)
+
+def v_nc_add(acc, acc_shift, y, pow_shift, first, why):
+    f = Flag(); p = urshift(y[0] * y[0] + y[1] * y[1], pow_shift)
+    out = p if first else urshift(acc, acc_shift) + p
+    add("CORNER_OP_NONCOH_ADD", [acc, acc_shift, *y, pow_shift], [out], f, why, d=1 if first else 0)
+
+v_nc_align(7, 20, True, "first epoch: the accumulator takes the epoch's exponent, no shifts")
+v_nc_align(20, 20, False, "equal exponents: nothing is shifted")
+v_nc_align(20, 22, False, "new epoch 2 larger: the accumulator is shifted right by 2")
+v_nc_align(22, 20, False, "new epoch 2 smaller: the new power is shifted right by 2")
+v_nc_align(-4, -6, False, "negative exponents (strong signal, small e): same rule")
+
+v_nc_add(12345, 0, (3, 4), 0, True, "first epoch: old contents are ignored, acc = 3^2 + 4^2 = 25")
+v_nc_add(100, 0, (3, 4), 0, False, "plain sum, no shifts: 100 + 25")
+v_nc_add(0, 0, (MN, MN), 0, True, "largest power: 2 * (2^17)^2 = 2^35 exactly")
+v_nc_add(3 << 35, 0, (MN, MN), 0, False, "4th worst-case epoch: 4 * 2^35 = 2^37, needs a 38-bit accumulator")
+v_nc_add(6, 2, (1, 1), 1, False, "both terms round half up: (6+2)>>2 = 2, (2+1)>>1 = 1 -> 3")
+v_nc_add(1000000, 1, (MX, MX), 3, False, "full-scale power shifted by 3 plus a shifted accumulator")
+v_nc_add(1 << 37, 40, (-1, 0), 0, False, "exponent gap far beyond real data: the acc term rounds to 0, leaving |y|^2 = 1")
+
 # ---------------------------------------------------------------- layouts
 # Per op: (controls used, input groups, output groups). A group is
 # (name, 2) for a complex value (re, im) or (name, 1) for a scalar. Must match
@@ -257,6 +339,13 @@ LAYOUT = {
     "CORNER_OP_FFT_DC":      ([], [("N", 1), ("v", C2)], [("X0", C2), ("Xk", C2)]),
     "CORNER_OP_SPEC_SHIFT":  ([], [("mag_a", 1), ("mag_b", 1)], [("s", 1)]),
     "CORNER_OP_SPEC_MUL":    (["conj", "sh"], [("a", C2), ("b", C2)], [("y", C2)]),
+    "CORNER_OP_DOP_STEP":    ([], [("hz", 1), ("fs", 1)], [("step", 1)]),
+    "CORNER_OP_NCO":         ([], [("phase", 1)], [("w", C2)]),
+    "CORNER_OP_DOP_MIX":     (["sh"], [("x", C2), ("phase", 1)], [("y", C2)]),
+    "CORNER_OP_NONCOH_ALIGN": (["first"], [("acc_exp", 1), ("pow_exp", 1)],
+                               [("acc_shift", 1), ("pow_shift", 1), ("new_exp", 1)]),
+    "CORNER_OP_NONCOH_ADD":  (["first"], [("acc", 1), ("acc_shift", 1), ("y", C2), ("pow_shift", 1)],
+                              [("acc_out", 1)]),
 }
 
 # ---------------------------------------------------------------- write C
@@ -291,7 +380,7 @@ with open(out, "w", newline="\r\n") as f:
 
     for idx, (op, d, sh, tws, ins, outs, ovf, why) in enumerate(V):
         ctrls, in_groups, out_groups = LAYOUT[op]
-        cvals = {"inverse": d, "conj": d, "sh": sh, "s": sh, "tw_stage": tws}
+        cvals = {"inverse": d, "conj": d, "first": d, "sh": sh, "s": sh, "tw_stage": tws}
         ctrl_txt = "".join(" %s=%d" % (c, cvals[c]) for c in ctrls)
         f.write("  /* %2d %s%s : %s -> %s ovf=%d */\n" % (
             idx, op[len("CORNER_OP_"):], ctrl_txt, decode(in_groups, ins), decode(out_groups, outs), ovf))

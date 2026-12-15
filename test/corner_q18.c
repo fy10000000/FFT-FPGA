@@ -11,6 +11,8 @@
 #include "bfly_r4_q18.h"
 #include "fft_q18.h"
 #include "spectrum_mul_q18.h"
+#include "doppler_q18.h"
+#include "noncoh_q18.h"
 
 // Layout of each operation's row: which controls it uses, and the names of its
 // inputs and outputs in the order they are stored in in[] / out[]. In the name
@@ -55,7 +57,19 @@ static const corner_layout_t layouts[CORNER_OP_COUNT] = {
   { "SPEC_SHIFT", "s = max(0, bits(mag_a) + bits(mag_b) + 2 - 17)",
     { 0, 0, 0 }, "mag_a mag_b", "s" },
   { "SPEC_MUL", "y = round(a * b / 2^sh), or a * conj(b) when conj = 1",
-    { "conj", "sh", 0 }, "a.re a.im | b.re b.im", "y.re y.im" }
+    { "conj", "sh", 0 }, "a.re a.im | b.re b.im", "y.re y.im" },
+  { "DOP_STEP", "step = round(hz * 2^32 / fs) mod 2^32, half away from zero (host side)",
+    { 0, 0, 0 }, "hz fs", "step" },
+  { "NCO", "w = e^(-j 2 pi phase / 2^32) in Q1.17, phase rounded to 14 bits: m = (phase + 2^17) >> 18",
+    { 0, 0, 0 }, "phase", "w.re w.im" },
+  { "DOP_MIX", "y = round(x * nco(phase) / 2^sh); sh 5 = FFT input scale (x 2^12), 17 = unity",
+    { 0, "sh", 0 }, "x.re x.im | phase", "y.re y.im" },
+  { "NONCOH_ALIGN", "new_exp = first ? pow_exp : max(acc_exp, pow_exp); acc_shift = new_exp - acc_exp, "
+                    "pow_shift = new_exp - pow_exp (0 when first)",
+    { "first", 0, 0 }, "acc_exp pow_exp", "acc_shift pow_shift new_exp" },
+  { "NONCOH_ADD", "acc_out = (first ? 0 : rshift(acc, acc_shift)) + rshift(y.re^2 + y.im^2, pow_shift), "
+                  "rshift(v, k) = (v + 2^(k-1)) >> k (unsigned)",
+    { "first", 0, 0 }, "acc acc_shift | y.re y.im pow_shift", "acc_out" }
 };
 
 enum corner_print_sizes
@@ -163,6 +177,33 @@ static int evaluate(const corner_q18_vector_t *v, int64_t got[CORNER_Q18_OUTPUTS
     put_c(got, 0, cq18_mul_shift(in_c(v, 0), in_c(v, 1),
                                  v->dir ? SPECTRUM_MUL_CONJ_B : SPECTRUM_MUL_PLAIN,
                                  (uint32_t)v->sh, ovf));
+    break;
+  case CORNER_OP_DOP_STEP:
+    got[0] = doppler_q18_step((int32_t)v->in[0], (uint32_t)v->in[1]);
+    break;
+  case CORNER_OP_NCO:
+    put_c(got, 0, doppler_q18_nco((uint32_t)v->in[0]));
+    break;
+  case CORNER_OP_DOP_MIX:
+  {
+    cq18_t y;
+    // one sample of the array mixer (n = 1, step = 0): exercises doppler_q18_mix itself
+    (void)doppler_q18_mix(&(cq18_t){ (q18_t)v->in[0], (q18_t)v->in[1] }, &y, 1u,
+                          (uint32_t)v->in[2], 0u, (uint32_t)v->sh, ovf);
+    put_c(got, 0, y);
+    break;
+  }
+  case CORNER_OP_NONCOH_ALIGN:
+  {
+    uint32_t acc_shift, pow_shift;
+    got[2] = noncoh_q18_align((int32_t)v->in[0], (int32_t)v->in[1], v->dir, &acc_shift, &pow_shift);
+    got[0] = acc_shift;
+    got[1] = pow_shift;
+    break;
+  }
+  case CORNER_OP_NONCOH_ADD:
+    got[0] = (int64_t)noncoh_q18_add((uint64_t)v->in[0], (uint32_t)v->in[1], in_c(v, 1),
+                                     (uint32_t)v->in[4], v->dir);
     break;
   case CORNER_OP_FFT_IMPULSE:
   case CORNER_OP_FFT_DC:
