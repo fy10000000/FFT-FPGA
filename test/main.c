@@ -45,13 +45,16 @@
  *                                    defaults PRN 1, 500 chips, +3200 Hz,
  *                                    no noise, 4 epochs (1 ms each) summed
  *                                    non-coherently (noncoh_q18)
- *         fft_q18_r4 ors             GPS acquisition of the embedded real
+ *         fft_q18_r4 ors_gps         GPS acquisition of the embedded real
  *                                    recording G_2025_09_03_23_04_22.ors,
  *                                    compared with read_ors() (11 PRNs)
+ *         fft_q18_r4 ors_gal         Galileo E1-B acquisition of the same
+ *                                    recording, compared with read_ors()
+ *                                    (10 PRNs, 16K FFT)
  *
  * The default run also includes the GPS test (PRN 1, 500 chips, 4.096 MHz)
  * and the Doppler search (PRN 1, 500 chips, +3200 Hz, 4 epochs) without
- * noise and at 40 dB-Hz, and the real-recording GPS test.
+ * noise and at 40 dB-Hz, and the real-recording GPS and Galileo tests.
  * If you wish to dump FFT to screen: dump 1024 | 4096 | 16384
  */
 #include <math.h>
@@ -312,9 +315,13 @@ int main(int argc, char **argv)
                                                                       : GPS_CORR_FS_4096;
     return gps_corr_test_run(prn, chips, cn0, mode) ? 0 : 1;
   }
-  if (argc >= 2 && strcmp(argv[1], "ors") == 0)
+  if (argc >= 2 && strcmp(argv[1], "ors_gps") == 0)
   {
     return gps_real_signal_test() ? 0 : 1;
+  }
+  if (argc >= 2 && strcmp(argv[1], "ors_gal") == 0)
+  {
+    return gal_real_signal_test() ? 0 : 1;
   }
   if (argc >= 2 && strcmp(argv[1], "doppler") == 0)
   {
@@ -340,7 +347,8 @@ int main(int argc, char **argv)
   passed += gps_doppler_test_run(1u, 500u, 3200, 0.0, 4u);
   passed += gps_doppler_test_run(1u, 500u, 3200, 40.0, 4u);
   passed += gps_real_signal_test();
-  total += 4;
+  passed += gal_real_signal_test();
+  total += 5;
   printf("\n%d of %d cases passed\n", passed, total);
   return passed == total ? 0 : 1;
 }

@@ -2,13 +2,13 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <Filter Include="Library">
-      <UniqueIdentifier>{FDE65216-99FE-4764-81D4-D795360BC75A}</UniqueIdentifier>
+      <UniqueIdentifier>{FC7CB9DE-3103-4A0C-88CF-F63E41F6F92F}</UniqueIdentifier>
     </Filter>
     <Filter Include="Test">
-      <UniqueIdentifier>{9A81D0FB-D9F4-4136-8C8C-417CB877E4AB}</UniqueIdentifier>
+      <UniqueIdentifier>{AD04A98F-6421-4ECF-88FE-A98DCDE62895}</UniqueIdentifier>
     </Filter>
     <Filter Include="Docs and tools">
-      <UniqueIdentifier>{C65EA9D4-A89D-4A47-BE56-444FD8C0C10C}</UniqueIdentifier>
+      <UniqueIdentifier>{EAD5B503-ED4B-4E87-8866-A2CA90483934}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
@@ -55,6 +55,9 @@
       <Filter>Test</Filter>
     </ClCompile>
     <ClCompile Include="test\gps_ca_code.c">
+      <Filter>Test</Filter>
+    </ClCompile>
+    <ClCompile Include="test\gal_e1b_code.c">
       <Filter>Test</Filter>
     </ClCompile>
     <ClCompile Include="test\gps_corr_test.c">
@@ -111,6 +114,9 @@
       <Filter>Test</Filter>
     </ClInclude>
     <ClInclude Include="test\gps_ca_code.h">
+      <Filter>Test</Filter>
+    </ClInclude>
+    <ClInclude Include="test\gal_e1b_code.h">
       <Filter>Test</Filter>
     </ClInclude>
     <ClInclude Include="test\gps_corr_test.h">

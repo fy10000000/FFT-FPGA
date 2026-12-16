@@ -130,6 +130,20 @@ int gps_doppler_test_run(uint32_t prn, uint32_t shift_chips, int32_t doppler_hz,
  */
 int gps_real_signal_test(void);
 
+/*
+ * GALILEO REAL-SIGNAL TEST (gal_real_signal_test) - E1-B acquisition of the
+ *   same recording, as read_ors() does for Galileo (pass 0): 16368 samples
+ *   (one 4 ms E1-B code period, 4092 chips x 4) zero padded to a 16384-point
+ *   FFT, 4 epochs (16 ms) summed non-coherently. Replica: gal_e1b_code()
+ *   (E1-B memory code with the BOC(1,1) sub-carrier, as GetE1BCode(); no CBOC
+ *   weight, no secondary code) times the Doppler carrier, through
+ *   doppler_q18_mix and fft_q18_forward_prescaled. Otherwise identical to
+ *   gps_real_signal_test (same checks and pass rule) for the 10 Galileo PRNs
+ *   in read_ors()'s output for this file.
+ * out: returns 1 if every check passed
+ */
+int gal_real_signal_test(void);
+
 // from C:/work/Baseband/TestData/100ms/bw25/G_2025_09_03_23_04_22.ors
 static uint8_t test_signal[G2025_09_03_SIZE] = {
 0xb3,0x43,0x44,0x9a,0x98,0x01,0x55,0x75,0x2e,0x71,0x86,0x33,0x17,0x82,0x51,0xec,

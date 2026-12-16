@@ -39,11 +39,12 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 
 - The first run executes all tests: the six four-tone cases, the GPS
   correlation test at 4.096 MHz and the Doppler search without noise and at
-  40 dB-Hz, and the real-recording GPS test. Exit code 0 means every case
-  passed (10 of 10).
-- `ors` runs GPS acquisition on the embedded real recording
-  `G_2025_09_03_23_04_22.ors` and compares it with `read_ors()`. See
-  [Real recording](#real-recording-gps-acquisition-compared-with-read_ors).
+  40 dB-Hz, and the real-recording GPS and Galileo tests. Exit code 0 means
+  every case passed (11 of 11).
+- `ors_gps` and `ors_gal` run GPS (11 PRNs) or Galileo E1-B (10 PRNs)
+  acquisition on the embedded real recording `G_2025_09_03_23_04_22.ors` and
+  compare the results with `read_ors()`. See
+  [Real recording](#real-recording-gps-and-galileo-acquisition-compared-with-read_ors).
 - `doppler [prn] [chips] [hz] [cn0] [epochs]` runs the Doppler search test:
   21 hypotheses from −5 to +5 kHz in 500 Hz steps, with `epochs` 1 ms
   correlations summed non-coherently. The defaults are PRN 1, a 500-chip
@@ -80,7 +81,8 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 | `src/noncoh_q18.h/.c` | Non-coherent integration: sums \|corr\|² of several epochs into a block-floating-point accumulator | Two squarers, two rounding right shifters, an adder and an accumulator RAM (38 bits for 4 epochs) |
 | `test/main.c` | Four-tone test, CMSIS-style dump, and the `corner`, `gps` and `doppler` options | Testbench stimulus |
 | `test/gps_ca_code.h/.c` | GPS C/A code generator, adapted from `getCode()` in `gnss_codes.c` | — |
-| `test/gps_corr_test.h/.c` | GPS code-phase test (FFT, spectrum multiply, inverse FFT), the Doppler search test, and the real-recording test (the header embeds 50 ms of `G_2025_09_03_23_04_22.ors`) | — |
+| `test/gps_corr_test.h/.c` | GPS code-phase test (FFT, spectrum multiply, inverse FFT), the Doppler search test, and the GPS and Galileo real-recording tests (the header embeds 50 ms of `G_2025_09_03_23_04_22.ors`) | — |
+| `test/gal_e1b_code.h/.c` | Galileo E1-B primary codes (copied from `gnss_codes.h`) and the BOC(1,1) replica, as `GetE1BCode()` | — |
 | `test/ref_fft_double.*` | Double-precision reference FFT | — |
 | `test/corner_q18.h/.c`, `test/corner_q18_vectors.c` | Corner-case vectors and the `corner` option | Unit-level testbench vectors |
 | `rtl/twiddle_q18_rom.mem` | ROM contents (18-bit hex) | `$readmemh` file |
@@ -489,9 +491,9 @@ Doppler and code phase:
   seeded, so it gives the same result every time (peak/next-largest lag
   2.1 dB).
 
-## Real recording: GPS acquisition compared with read_ors()
+## Real recording: GPS and Galileo acquisition compared with read_ors()
 
-`fft_q18_r4.exe ors` acquires the GPS satellites in a real recording with
+`fft_q18_r4.exe ors_gps` acquires the GPS satellites in a real recording with
 the 18-bit chain, and compares the results with `read_ors()` in `CMSIS.cpp`
 (`fpga-18-bit` branch, float).
 
@@ -542,7 +544,35 @@ the 18-bit chain, and compares the results with `read_ors()` in `CMSIS.cpp`
 - **Pass rule:** for every PRN, the 18-bit peak is the double reference's
   peak (interpolated within 0.05 samples), and the code phase and C/N0 are
   within 0.5 samples and 0.5 dB of `read_ors()`.
-- Galileo is not tested yet.
+
+### Galileo E1-B (`fft_q18_r4.exe ors_gal`)
+
+The same routine, with the settings `read_ors()` uses for Galileo:
+- **Epoch:** one 4 ms E1-B code period, 16368 samples (4092 chips × 4),
+  zero-padded to a **16384-point FFT**. Four epochs (16 ms) are summed.
+- **Replica:** `gal_e1b_code()`. It is the E1-B memory code with the BOC(1,1)
+  sub-carrier (−c −c +c +c within each chip), the same samples as
+  `GetE1BCode()`, without CBOC weighting or secondary code. It is multiplied
+  by the Doppler carrier in the same way as for GPS.
+
+| PRN | Doppler (Hz) | Code phase, read_ors (samples) | Code phase, 18-bit | Power-accumulator peak | C/N0 read_ors / 18-bit (dB-Hz) | ratio² read_ors / 18-bit |
+|---|---|---|---|---|---|---|
+| 4 | +2038.20 | 8879.99 | 8879.98 | 8880 | 35.9 / 36.0 | 1.16 / 1.17 |
+| 5 | −2250.60 | 3599.83 | 3599.83 | 3600 | 49.0 / 48.9 | 10.16 / 10.12 |
+| 6 | +1257.05 | 14983.14 | 14983.14 | 14983 | 55.0 / 55.0 | 35.32 / 35.30 |
+| 9 | +124.67 | 6185.56 | 6185.56 | 6186 | 40.2 / 40.2 | 2.58 / 2.59 |
+| 15 | −1537.72 | 10938.02 | 10938.02 | 10938 | 38.9 / 38.9 | 1.76 / 1.76 |
+| 23 | +874.21 | 1998.38 | 1998.38 | 1998 | 48.9 / 48.9 | 9.61 / 9.62 |
+| 24 | −3524.98 | 6506.97 | 6506.96 | 6507 | 36.0 / 36.0 | 1.15 / 1.15 |
+| 31 | −1906.97 | 5260.19 | 5260.19 | 5260 | 42.8 / 42.8 | 4.17 / 4.18 |
+| 34 | +1033.54 | 10352.64 | 10352.64 | 10353 | 36.6 / 36.6 | 1.26 / 1.26 |
+| 36 | +2758.24 | 11570.39 | 11570.39 | 11570 | 40.7 / 40.7 | 2.34 / 2.33 |
+
+- **All 10 PRNs agree:** code phase within 0.01 samples, C/N0 within
+  0.1 dB, and no overflows. This includes the three weak ones (4, 24, 34).
+- The 16K forward FFT has gain 2^0, so this is also the first real-data test
+  of the 16K path through spectrum multiply and the block-floating-point
+  inverse.
 
 ## Verification
 
