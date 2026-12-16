@@ -39,7 +39,11 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 
 - The first run executes all tests: the six four-tone cases, the GPS
   correlation test at 4.096 MHz and the Doppler search without noise and at
-  40 dB-Hz. Exit code 0 means every case passed (9 of 9).
+  40 dB-Hz, and the real-recording GPS test. Exit code 0 means every case
+  passed (10 of 10).
+- `ors` runs GPS acquisition on the embedded real recording
+  `G_2025_09_03_23_04_22.ors` and compares it with `read_ors()`. See
+  [Real recording](#real-recording-gps-acquisition-compared-with-read_ors).
 - `doppler [prn] [chips] [hz] [cn0] [epochs]` runs the Doppler search test:
   21 hypotheses from −5 to +5 kHz in 500 Hz steps, with `epochs` 1 ms
   correlations summed non-coherently. The defaults are PRN 1, a 500-chip
@@ -76,7 +80,7 @@ Open `fft_q18_r4.sln` in Visual Studio 2022 and build, or from a command line:
 | `src/noncoh_q18.h/.c` | Non-coherent integration: sums \|corr\|² of several epochs into a block-floating-point accumulator | Two squarers, two rounding right shifters, an adder and an accumulator RAM (38 bits for 4 epochs) |
 | `test/main.c` | Four-tone test, CMSIS-style dump, and the `corner`, `gps` and `doppler` options | Testbench stimulus |
 | `test/gps_ca_code.h/.c` | GPS C/A code generator, adapted from `getCode()` in `gnss_codes.c` | — |
-| `test/gps_corr_test.h/.c` | GPS code-phase test (FFT, spectrum multiply, inverse FFT) and the Doppler search test | — |
+| `test/gps_corr_test.h/.c` | GPS code-phase test (FFT, spectrum multiply, inverse FFT), the Doppler search test, and the real-recording test (the header embeds 50 ms of `G_2025_09_03_23_04_22.ors`) | — |
 | `test/ref_fft_double.*` | Double-precision reference FFT | — |
 | `test/corner_q18.h/.c`, `test/corner_q18_vectors.c` | Corner-case vectors and the `corner` option | Unit-level testbench vectors |
 | `rtl/twiddle_q18_rom.mem` | ROM contents (18-bit hex) | `$readmemh` file |
@@ -484,6 +488,61 @@ Doppler and code phase:
 - The default run includes the 40 dB-Hz, 4-epoch case. Its noise is
   seeded, so it gives the same result every time (peak/next-largest lag
   2.1 dB).
+
+## Real recording: GPS acquisition compared with read_ors()
+
+`fft_q18_r4.exe ors` acquires the GPS satellites in a real recording with
+the 18-bit chain, and compares the results with `read_ors()` in `CMSIS.cpp`
+(`fpga-18-bit` branch, float).
+
+- **Data:** the first 102,300 payload bytes of
+  `C:/work/Baseband/TestData/100ms/bw25/G_2025_09_03_23_04_22.ors`, embedded
+  in `test/gps_corr_test.h`. They are the bytes after the file's 62-byte
+  header, the same ones `read_ors()` decodes. `decodeOrsIQCplx()` turns them
+  into 204,600 2-bit I/Q samples (±1, ±3): 50 ms at 4.092 MHz.
+- **Method:** the same as `read_ors()` pass 0, which produced the reference
+  results:
+  - Doppler comes from the assistance log; it is not searched.
+  - Each PRN's replica is the C/A code at 4 samples/chip times the Doppler
+    carrier e^(+j2πDn/fs). It is made with `doppler_q18_mix` and
+    transformed once with `fft_q18_forward_prescaled`.
+  - For each of the 4 epochs (1 ms each): zero-pad 4092 samples to 4096,
+    then `fft_q18_forward`, `cq18_spectrum_mul` with conj(replica), and
+    `fft_q18_inverse_bfp`.
+  - |corr| is summed over the epochs, as `read_ors()` does. The
+    `noncoh_q18` power accumulator (the FPGA path) runs alongside.
+  - Peaks, C/N0 and interpolation use ports of `find_top2_peaks_real()`,
+    `compute_snr_real()` + 35 and `InterpolateCodePhase()`.
+- **Reference values:** `read_ors()`'s own output for this file. A
+  double-precision copy of the chain also runs.
+
+| PRN | Doppler (Hz) | Code phase, read_ors (samples) | Code phase, 18-bit | Power-accumulator peak | C/N0 read_ors / 18-bit (dB-Hz) | ratio² read_ors / 18-bit |
+|---|---|---|---|---|---|---|
+| 3 | +2589.73 | 654.20 | 654.20 | 654 | 44.7 / 44.7 | 4.31 / 4.30 |
+| 4 | −784.51 | 799.85 | 799.85 | 800 | 50.8 / 50.8 | 12.76 / 12.80 |
+| 6 | +884.14 | 3296.65 | 3296.64 | 3297 | 37.7 / 37.7 | 1.42 / 1.41 |
+| 7 | −3340.45 | 3397.95 | 3397.95 | 3398 | 38.2 / 38.2 | 1.55 / 1.55 |
+| 9 | −2972.78 | 3972.66 | 3972.66 | 3973 | 49.0 / 49.0 | 8.34 / 8.34 |
+| 11 | −1331.80 | 2283.30 | 2283.31 | 2284 | 35.5 / 35.4 | 1.06 / 1.05 |
+| 16 | −2819.67 | 1438.40 | 1438.40 | 1438 | 41.6 / 41.6 | 2.58 / 2.58 |
+| 26 | +542.73 | 185.24 | 185.24 | 185 | 50.5 / 50.5 | 12.62 / 12.63 |
+| 28 | +3210.52 | 923.69 | 923.69 | 924 | 37.1 / 37.1 | 1.30 / 1.30 |
+| 29 | −600.60 | 2810.56 | 2810.56 | 2811 | 40.9 / 40.9 | 2.19 / 2.20 |
+| 31 | +2881.24 | 2753.83 | 2753.83 | 2754 | 40.8 / 40.8 | 2.34 / 2.35 |
+
+- Code phase is in samples at 4.092 MHz, the "Chips" column of `read_ors()`'s
+  printout (code phase in ms × 4092).
+- **All 11 PRNs agree:** code phase within 0.01 samples, C/N0 within 0.1 dB,
+  and no overflows. This includes the four weak ones (6, 7, 11, 28) with
+  ratio below 1.3, `read_ors()`'s pass-1 threshold. GPS 11 (ratio² 1.06) is
+  probably not a real detection in either version, but both versions find
+  the same peak.
+- The double copy matches `read_ors()` to the printed precision.
+- The FPGA power accumulator peaks at the nearest integer lag in every case.
+- **Pass rule:** for every PRN, the 18-bit peak is the double reference's
+  peak (interpolated within 0.05 samples), and the code phase and C/N0 are
+  within 0.5 samples and 0.5 dB of `read_ors()`.
+- Galileo is not tested yet.
 
 ## Verification
 

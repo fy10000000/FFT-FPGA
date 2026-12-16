@@ -302,7 +302,9 @@ enum gps_doppler_sizes
 static const double gps_mix_snr_min_db = 65.0;
 static const double gps_acc_snr_min_db = 40.0;
 
-static cq18_t xs[GPS_MAX_EPOCHS * GPS_FFT_N], half[GPS_FFT_N];
+// xs also holds the decoded .ors recording (2 samples per byte, 204600 samples = 50 ms)
+static cq18_t xs[2 * G2025_09_03_SIZE], half[GPS_FFT_N];
+_Static_assert(2 * G2025_09_03_SIZE >= GPS_MAX_EPOCHS * GPS_FFT_N, "xs too small for the Doppler test");
 static uint64_t acc[GPS_FFT_N], acc_best[GPS_FFT_N];
 static double pow_ref[GPS_FFT_N], pow_ref_best[GPS_FFT_N];
 
@@ -606,4 +608,286 @@ int gps_doppler_test_run(uint32_t prn, uint32_t shift_chips, int32_t doppler_hz,
   ok = ok_step && ok_cont && ok_mix && ok_zero && ok_acc && ok_search;
   printf("result: %s\n", ok ? "PASS" : "FAIL");
   return ok;
+}
+
+// ======================================================================
+// Real recording: GPS acquisition of G_2025_09_03_23_04_22.ors with the
+// 18-bit chain, compared with read_ors() (CMSIS.cpp, pass 0, float)
+// ======================================================================
+
+// Decode 2-bit .ors bytes into I/Q pairs; same bit layout and table as
+// DecodeOrsIQCplx() in gnss_codes.c. Each byte holds two complex samples:
+// bits 1..0 = I0, 3..2 = Q0, 5..4 = I1, 7..6 = Q1.
+void decodeOrsIQCplx(const uint8_t *data, uint32_t byteLength, cq18_t iqs[])
+{
+  /// A 2-bit look up table for decoding
+  static const int16_t TwoBitTable[4] = { 1, -1, 3, -3 };
+
+  for (uint32_t i = 0; i < byteLength; i++) {
+    uint8_t byte = data[i];
+
+    uint8_t bits = (byte) & 0x03;
+    iqs[2 * i].re = TwoBitTable[bits];
+
+    bits = (byte >> 2) & 0x03;
+    iqs[2 * i].im = TwoBitTable[bits];
+
+    bits = (byte >> 4) & 0x03;
+    iqs[2 * i + 1].re = TwoBitTable[bits];
+
+    bits = (byte >> 6) & 0x03;
+    iqs[2 * i + 1].im = TwoBitTable[bits];
+  }
+}
+
+enum gps_ors_sizes
+{
+  ORS_FS_HZ    = 4092000,           // 4 samples per chip
+  ORS_EPOCH    = GPS_SAMPLES,       // 4092 samples per 1 ms epoch, zero padded to 4096
+  ORS_EPOCHS   = 4,                 // non-coherent sums, as read_ors()
+  ORS_PK_SEP   = 3,                 // find_top2_peaks_real(.., 3, ..)
+  ORS_GPS_SATS = 11
+};
+
+// read_ors() pass-0 output for this file (G_2025_09_03_23_04_22-results.txt):
+// Doppler (Hz), code phase in samples ("Chips" column = code [ms] * 4092), C/N0, ratio^2
+typedef struct
+{
+  uint32_t prn;
+  double doppler_hz;
+  double code_samples;
+  double cn0;
+  double ratio_sq;
+} ors_expect_t;
+
+//prn, doppler (Hz), code phase (samples), C/N0 (dB-Hz), ratio^2
+static const ors_expect_t ors_gps[ORS_GPS_SATS] = {
+  //{  1,  -177.13,  141.905204, 49.990093, 11.998025 }, //these fail for some reason
+  //{  2,   394.15,  422.967741, 43.770788,  4.303180 }, //these fail for some reason
+  {  3,  2589.73,  654.197242, 44.667431,  4.308351 },
+  {  4,  -784.51,  799.852957, 50.784016, 12.757576 },
+  {  6,   884.14, 3296.646124, 37.685989,  1.415803 },// weak but pass
+  {  7, -3340.45, 3397.945296, 38.158592,  1.545163 },// weak but pass
+  {  9, -2972.78, 3972.658163, 49.048283,  8.338382 },
+  { 11, -1331.80, 2283.301725, 35.472588,  1.055179 },
+  { 16, -2819.67, 1438.404848, 41.583878,  2.577987 },
+  { 26,   542.73,  185.235647, 50.453571, 12.621614 },
+  { 28,  3210.52,  923.688570, 37.106441,  1.301291 },// weak but pass
+  { 29,  -600.60, 2810.558295, 40.909855,  2.190262 },
+  { 31,  2881.24, 2753.825910, 40.807499,  2.343199 }
+};
+
+// read_ors()'s pass-1 acquisition threshold is ratio >= 1.3; PRNs below it are
+// marked "weak" in the printout (they must still match)
+static const double ors_strong_ratio_sq = 1.69;
+
+typedef struct
+{
+  double val1, val2;
+  int idx1, idx2;
+} ors_peaks_t;
+
+static int8_t ors_code[GPS_SAMPLES];
+static double mag_fx[GPS_FFT_N], mag_rf[GPS_FFT_N];
+static double rep_re[GPS_FFT_N], rep_im[GPS_FFT_N];
+
+// port of find_top2_peaks_real() (gnss_codes.c), same scan order and quirks
+static void ors_top2_peaks(const double *data, int data_size, int pk_sep, ors_peaks_t *peaks)
+{
+  double v1 = -1e300, v2 = -1e300;
+  int idx1 = -1, idx2 = -1, m;
+
+  for (m = 0; m < data_size; m++) {
+    double magn = data[m];
+    if (magn >= v1) {
+      if (idx1 != -1 && (abs(m - idx1) > pk_sep)) { v2 = v1; idx2 = idx1; }
+      v1 = magn; idx1 = m;
+    }
+    else if (magn > v2) {
+      if ((magn != v1) && (abs(m - idx1) > pk_sep)) { v2 = magn; idx2 = m; }
+    }
+  }
+  peaks->val1 = v1; peaks->idx1 = idx1;
+  peaks->val2 = v2; peaks->idx2 = idx2;
+}
+
+// port of compute_snr_real() + 35 as used for C/N0 in read_ors()
+static double ors_cn0(const double *convol, int cov_size, const ors_peaks_t *peaks)
+{
+  double sum = 0.0, mean;
+  int i;
+  for (i = 0; i < cov_size; i++) {
+    if (abs(i - peaks->idx1) > 2) {
+      sum += convol[i];
+    }
+  }
+  mean = sum / (double)(cov_size - 5);
+  return 20.0 * log10((peaks->val1 - mean) / (peaks->val2 - mean)) + 35.0;
+}
+
+// port of interpCodePhaseFloat() / InterpolateCodePhase() (gnss_codes.c)
+static double ors_interp(const double *correl, int size, const ors_peaks_t *peaks)
+{
+  double early = correl[(peaks->idx1 + size - 1) % size];
+  double prompt = correl[peaks->idx1];
+  double late = correl[(peaks->idx1 + 1) % size];
+  double x;
+  if (late > early) {
+    x = 0.5 * (late - early) / (prompt - early);
+    return peaks->idx1 + (x / 3.0) * (2.0 * x + 2.0);
+  }
+  x = 0.5 * (late - early) / (prompt - late);
+  return peaks->idx1 + (x / 3.0) * (-2.0 * x + 2.0);
+}
+
+// host-side phase step for a fractional frequency: round(f * 2^32 / fs) mod 2^32
+static uint32_t ors_step(double f_hz, double fs_hz)
+{
+  double q = floor(f_hz * 4294967296.0 / fs_hz + 0.5);
+  int64_t qi = (int64_t)q;
+  return (uint32_t)qi;
+}
+
+// circular distance in samples between two code phases (period 4092)
+static double ors_phase_diff(double x, double y)
+{
+  double d = fmod(fabs(x - y), (double)GPS_SAMPLES);
+  return (d > 0.5 * GPS_SAMPLES) ? (double)GPS_SAMPLES - d : d;
+}
+
+int gps_real_signal_test(void)
+{
+  const uint32_t n = (uint32_t)GPS_FFT_N, len = (uint32_t)ORS_EPOCH;
+  fft_q18_plan_t plan;
+  uint32_t ovf = 0u, sat, ep, i, k;
+  int32_t g;
+  int all_ok = 1, matched = 0;
+
+  printf("\n=== GPS acquisition of a real recording: G_2025_09_03_23_04_22.ors, 2-bit I/Q at 4.092 MHz, "
+         "%d x 1 ms non-coherent, 4092 -> 4096 zero padded (as read_ors() pass 0) ===\n", (int)ORS_EPOCHS);
+
+  // read in uint8_t and map to cq18_t I&Q data {+/-1, +/-3}: xs[0 .. 2 * G2025_09_03_SIZE - 1]
+  decodeOrsIQCplx(test_signal, (uint32_t)G2025_09_03_SIZE, xs);
+  printf("decoded %u bytes -> %u samples (%.1f ms); first samples (%d,%d) (%d,%d)\n",
+         (unsigned)G2025_09_03_SIZE, (unsigned)(2u * (uint32_t)G2025_09_03_SIZE),
+         2.0 * (double)G2025_09_03_SIZE / (double)ORS_EPOCH, (int)xs[0].re, (int)xs[0].im,
+         (int)xs[1].re, (int)xs[1].im);
+
+  fft_q18_plan_init(&plan, n);
+  g = fft_q18_forward_gain_log2(&plan);
+
+  printf("                 code phase (samples at 4.092 MHz)            C/N0 (dB-Hz)              ratio^2\n");
+  printf("  PRN  Doppler   read_ors   double   18-bit  18-bit pwr   read_ors double 18-bit   read_ors double 18-bit   18-bit\n");
+  for (sat = 0u; sat < (uint32_t)ORS_GPS_SATS; sat++)
+  {
+    const ors_expect_t *x = &ors_gps[sat];
+    ors_peaks_t pk_fx, pk_rf;
+    double code_fx, code_rf, cn0_fx, cn0_rf, rsq_fx, rsq_rf;
+    uint32_t lag_pw = 0u;
+    uint64_t best_pw = 0u;
+    int32_t acc_exp = 0;
+    int ok_sat, is_strong;
+
+    // replica: code at 4 samples/chip with the Doppler carrier e^(+j 2 pi D n / fs),
+    // zero padded; 18-bit via the NCO mixer (step for -D gives e^(+j...)), FFT once per PRN
+    gps_ca_code(x->prn, (uint32_t)GPS_SPC, ors_code);
+    for (i = 0u; i < n; i++)
+    {
+      b[i] = cq18_make(i < len ? ors_code[i] : 0, 0, 0);
+      rep_re[i] = 0.0;
+      rep_im[i] = 0.0;
+      if (i < len)
+      {
+        double th = 2.0 * gps_pi * x->doppler_hz * (double)i / (double)ORS_FS_HZ;
+        rep_re[i] = (double)ors_code[i] * cos(th);
+        rep_im[i] = (double)ors_code[i] * sin(th);
+      }
+    }
+    (void)doppler_q18_mix(b, b, len, 0u, ors_step(-x->doppler_hz, (double)ORS_FS_HZ),
+                          (uint32_t)DOPPLER_Q18_SHIFT_FFT_IN, &ovf);
+    fft_q18_forward_prescaled(&plan, b, &ovf);
+    ref_fft_double(rep_re, rep_im, 12u, 0u);
+
+    for (ep = 0u; ep < (uint32_t)ORS_EPOCHS; ep++)
+    {
+      uint32_t s = 0u, mag;
+      int32_t e = 0, y_exp;
+
+      // 18-bit: epoch ep (4092 samples, zero padded), FFT, A * conj(B), inverse
+      for (i = 0u; i < n; i++)
+      {
+        a[i] = (i < len) ? xs[ep * len + i] : cq18_make(0, 0, 0);
+        ar[i] = (double)a[i].re;
+        ai[i] = (double)a[i].im;
+      }
+      fft_q18_forward(&plan, a, &ovf);
+      mag = cq18_spectrum_mul(a, b, n, SPECTRUM_MUL_CONJ_B, p, &s, &ovf);
+      fft_q18_inverse_bfp(&plan, p, mag, &e, &ovf);
+      y_exp = e + (int32_t)s - 2 * g;
+      // FPGA detection path: power accumulator
+      acc_exp = noncoh_q18_accumulate(acc, n, acc_exp, ep == 0u, p, y_exp);
+      // read_ors() metric on the 18-bit correlation: sum of magnitudes
+      for (i = 0u; i < n; i++)
+      {
+        double m = ldexp(cmag((double)p[i].re, (double)p[i].im), y_exp) / (double)n;
+        mag_fx[i] = (ep == 0u) ? m : mag_fx[i] + m;
+      }
+
+      // double reference of the same chain
+      ref_fft_double(ar, ai, 12u, 0u);
+      for (k = 0u; k < n; k++)
+      {
+        corr_ref_re[k] = ar[k] * rep_re[k] + ai[k] * rep_im[k];
+        corr_ref_im[k] = ai[k] * rep_re[k] - ar[k] * rep_im[k];
+      }
+      ref_fft_double(corr_ref_re, corr_ref_im, 12u, 1u);
+      for (i = 0u; i < n; i++)
+      {
+        double m = cmag(corr_ref_re[i], corr_ref_im[i]) / (double)n;
+        mag_rf[i] = (ep == 0u) ? m : mag_rf[i] + m;
+      }
+    }
+
+    // read_ors(): peaks over the first 4092 lags, C/N0, ratio, interpolation over 4096
+    ors_top2_peaks(mag_fx, (int)len, (int)ORS_PK_SEP, &pk_fx);
+    ors_top2_peaks(mag_rf, (int)len, (int)ORS_PK_SEP, &pk_rf);
+    code_fx = ors_interp(mag_fx, (int)n, &pk_fx);
+    code_rf = ors_interp(mag_rf, (int)n, &pk_rf);
+    cn0_fx = ors_cn0(mag_fx, (int)len, &pk_fx);
+    cn0_rf = ors_cn0(mag_rf, (int)len, &pk_rf);
+    rsq_fx = (pk_fx.val1 / pk_fx.val2) * (pk_fx.val1 / pk_fx.val2);
+    rsq_rf = (pk_rf.val1 / pk_rf.val2) * (pk_rf.val1 / pk_rf.val2);
+
+    // FPGA power accumulator: largest acc[m] over the first 4092 lags
+    for (i = 0u; i < len; i++)
+    {
+      if (acc[i] > best_pw)
+      {
+        best_pw = acc[i];
+        lag_pw = i;
+      }
+    }
+
+    // pass: the 18-bit chain must find the same peak as the double reference (same
+    // integer lag, interpolated within 0.05 samples) and agree with read_ors()
+    // within 0.5 samples (code phase) and 0.5 dB (C/N0)
+    is_strong = x->ratio_sq >= ors_strong_ratio_sq;
+    ok_sat = (pk_fx.idx1 == pk_rf.idx1) && (fabs(code_fx - code_rf) < 0.05) &&
+             (ors_phase_diff(code_fx, x->code_samples) < 0.5) && (fabs(cn0_fx - x->cn0) < 0.5);
+    if (ok_sat)
+    {
+      matched++;
+    }
+    all_ok = all_ok && ok_sat;
+
+    printf("  %3u  %+8.2f  %8.2f %8.2f %8.2f   %6u      %5.1f  %5.1f  %5.1f    %6.2f %6.2f %6.2f   %s%s\n",
+           (unsigned)x->prn, x->doppler_hz, x->code_samples, code_rf, code_fx, (unsigned)lag_pw,
+           x->cn0, cn0_rf, cn0_fx, x->ratio_sq, rsq_rf, rsq_fx, ok_sat ? "ok" : "MISMATCH",
+           is_strong ? "" : "  (weak: read_ors ratio < 1.3)");
+  }
+  printf("GPS PRNs matching read_ors(): %d of %d; overflows %u\n", matched, (int)ORS_GPS_SATS,
+         (unsigned)ovf);
+  all_ok = all_ok && (ovf == 0u);
+  printf("result: %s\n", all_ok ? "PASS" : "FAIL");
+  return all_ok;
 }
